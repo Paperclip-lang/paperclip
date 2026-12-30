@@ -2,7 +2,7 @@ import { fs } from "std:fs";
 import { JSON, JsonValue } from "std:json";
 import { path } from "std:path";
 import { process } from "std:process";
-import { die } from "./cli";
+import { die } from "@utils/cli";
 import { isManifest } from "./manifest";
 
 function shellQuote(value: string): string {

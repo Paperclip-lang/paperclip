@@ -52,10 +52,11 @@ Use `@network/fetch/async` for the async entry. On the Paper `v0.1.0` release, u
 
 ## Build and test
 
-Use the [Paper v0.2.0 compiler](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.2.0). Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.
+Use the [Paper v0.2.0 compiler](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.2.0) and put the released [Paperclip v0.1.0](https://github.com/Paperclip-lang/paperclip/releases/tag/v0.1.0) on your PATH to install the build dependencies. Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.
 
 ```sh
 export PAPER_CLI=/path/to/unpacked/paper/bin/paper.mjs
+paperclip install
 node "$PAPER_CLI" build src/main.paper -O2 -o build/paperclip
 node --test tests/*.test.mjs
 ```

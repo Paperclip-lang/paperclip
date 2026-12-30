@@ -25,7 +25,7 @@ function run(cwd, ...args) {
   return exec(program, [...prefix, ...args], { cwd, timeout: 60000 });
 }
 
-function interactive(cwd, answers) {
+function interactive(cwd, input) {
   return new Promise((resolve, reject) => {
     const child = spawn(program, [...prefix, "init"], { cwd, timeout: 10000 });
     let stdout = "";
@@ -38,7 +38,7 @@ function interactive(cwd, answers) {
       if (code === 0) resolve(stdout);
       else reject(new Error("init failed with exit code " + code + "\n" + stderr));
     });
-    child.stdin.end(answers.join("\n") + "\n");
+    child.stdin.end(input);
   });
 }
 
@@ -75,14 +75,20 @@ test("init supports defaults and interactive metadata without overwriting existi
   await mkdir(other);
   const answers = ["@example/tool", "2.0.1-rc.1", "A Paper tool", "src/main.paper",
     "https://example.org/repo", "paper, tools", "Contributor", "MIT"];
-  assert.match(await interactive(other, [...answers, "no"]), /cancelled/);
+  assert.match(await interactive(other, [...answers, "no"].join("\n") + "\n"), /cancelled/);
   await assert.rejects(readFile(join(other, "paperclip.json")), { code: "ENOENT" });
-  await interactive(other, [...answers, "yes"]);
+  await interactive(other, [...answers, "yes"].join("\r\n"));
   assert.deepEqual(JSON.parse(await readFile(join(other, "paperclip.json"), "utf8")), {
     manifestVersion: 1, name: "@example/tool", version: "2.0.1-rc.1", description: "A Paper tool",
     main: "./src/main.paper", files: ["src/main.paper"], repository: "https://example.org/repo",
     keywords: ["paper", "tools"], author: "Contributor", license: "MIT", dependencies: {},
   });
+});
+
+test("interactive init reports EOF before an answer", async t => {
+  const cwd = await project(t);
+  await assert.rejects(interactive(cwd, ""), /exit code 1\s+Input ended\. Use paperclip init -y to accept defaults\./);
+  await assert.rejects(readFile(join(cwd, "paperclip.json")), { code: "ENOENT" });
 });
 
 const hostToolsUnavailable = runner && process.platform !== "win32" && "Requires native Windows Node.js and PowerShell";

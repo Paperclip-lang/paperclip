@@ -95,6 +95,17 @@ jobs:
           fi
           echo "PAPER_CLI=$RUNNER_TEMP/paper-$PLATFORM/bin/paper.mjs" >> "$GITHUB_ENV"
 
+      - name: Install Paperclip dependencies
+        working-directory: paperclip
+        run: |
+          archive="$RUNNER_TEMP/paperclip-bootstrap.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/Paperclip-lang/paperclip/releases/download/v0.1.0/paperclip-linux-x64.tar.gz
+          echo "3f1c128e7a934ea5b7d17ee7ceaedd3464279385a19c54587cbbfe4a575d7827  $archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/paperclip-bootstrap"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/paperclip-bootstrap" paperclip
+          "$RUNNER_TEMP/paperclip-bootstrap/paperclip" install
+
       - name: Build and verify Paperclip
         working-directory: paperclip
         env:

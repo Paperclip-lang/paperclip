@@ -1,10 +1,4 @@
-import { console } from "std:console";
-import { process } from "std:process";
-
-export function die(message: string): void {
-    console.error(message);
-    process.exit(1);
-}
+import { die } from "@utils/cli";
 
 export function printHelp(command: string): void {
     if (command == "") {

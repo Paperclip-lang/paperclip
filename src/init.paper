@@ -1,37 +1,10 @@
-import { bytes } from "std:bytes";
+import { die, prompt } from "@utils/cli";
 import { fs } from "std:fs";
 import { JSON } from "std:json";
 import { path } from "std:path";
 import { process } from "std:process";
-import { die } from "./cli";
 import { portableSegment } from "./vendor/ustar";
 import { validName } from "./manifest";
-
-extern function linuxGetchar(): i32 from "libc.so.6" as "getchar";
-extern function windowsGetchar(): i32 from "ucrtbase.dll" as "getchar";
-
-function inputByte(): i32 {
-    const windows = process.platform == "win32";
-    unsafe {
-        if (windows) return windowsGetchar();
-        return linuxGetchar();
-    }
-}
-
-function prompt(label: string, value: string): string {
-    if (value.length > 0) print(label + " (" + value + "):");
-    else print(label + ":");
-    const line: u8[] = [];
-    let byte = inputByte();
-    while (byte >= 0 && byte != 10) {
-        line.push(byte as u8);
-        byte = inputByte();
-    }
-    if (byte < 0 && line.length == 0) die("Input ended. Use paperclip init -y to accept defaults.");
-    const answer = bytes.toString(line).trim();
-    if (answer.length == 0) return copy value;
-    return copy answer;
-}
 
 function defaultName(): string {
     const directory = path.basename(process.cwd());
@@ -98,6 +71,7 @@ function entryFile(value: string): string {
 
 export function initProject(yes: bool): void {
     const file = "paperclip.json";
+    const eofMessage = "Input ended. Use paperclip init -y to accept defaults.";
     if (fs.existsSync(file)) die("paperclip.json already exists.");
     let name = defaultName();
     let version = "1.0.0";
@@ -108,20 +82,20 @@ export function initProject(yes: bool): void {
     let license = "";
     const keywords: string[] = [];
     if (!yes) {
-        name = prompt("Package name", name);
+        name = prompt("Package name", name, eofMessage);
         if (!validName(name)) die("Invalid package name: " + name);
-        version = prompt("Version", version);
+        version = prompt("Version", version, eofMessage);
         if (!validVersion(version)) die("Invalid version: " + version);
-        description = prompt("Description", "");
-        entry = entryFile(prompt("Entry point", entry));
-        repository = prompt("Repository URL", "");
-        const tags = prompt("Keywords (comma-separated)", "").split(",");
+        description = prompt("Description", "", eofMessage);
+        entry = entryFile(prompt("Entry point", entry, eofMessage));
+        repository = prompt("Repository URL", "", eofMessage);
+        const tags = prompt("Keywords (comma-separated)", "", eofMessage).split(",");
         for (let i: usize = 0; i < tags.length; i++) {
             const tag = tags[i].trim();
             if (tag.length > 0) keywords.push(copy tag);
         }
-        author = prompt("Author", "");
-        license = prompt("License (SPDX identifier)", "");
+        author = prompt("Author", "", eofMessage);
+        license = prompt("License (SPDX identifier)", "", eofMessage);
     }
     let text = "{\n  \"manifestVersion\": 1,\n  \"name\": " + JSON.stringify(name) +
         ",\n  \"version\": " + JSON.stringify(version) + ",\n  \"description\": " + JSON.stringify(description) +
@@ -133,7 +107,7 @@ export function initProject(yes: bool): void {
     text = text + "  \"dependencies\": {}\n}\n";
     if (!yes) {
         print(text);
-        const confirm = prompt("Write paperclip.json? (yes/no)", "yes");
+        const confirm = prompt("Write paperclip.json? (yes/no)", "yes", eofMessage);
         if (confirm != "yes" && confirm != "y" && confirm != "Y") {
             print("Initialization cancelled.");
             return;
