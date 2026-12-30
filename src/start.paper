@@ -1,0 +1,151 @@
+import { fs } from "std:fs";
+import { JSON, JsonValue } from "std:json";
+import { path } from "std:path";
+import { process } from "std:process";
+import { die } from "./cli";
+import { isManifest } from "./manifest";
+
+function shellQuote(value: string): string {
+    let output = "'";
+    let first: usize = 0;
+    for (let i: usize = 0; i < value.length; i++) {
+        if (value[i] == 39) {
+            output = output + value[first:i] + "'\\''";
+            first = i + 1;
+        }
+    }
+    return output + value[first:value.length] + "'";
+}
+
+function windowsQuote(value: string): string {
+    let output = "\"";
+    let first: usize = 0;
+    let slashes: usize = 0;
+    for (let i: usize = 0; i < value.length; i++) {
+        if (value[i] == 92) slashes++;
+        else {
+            if (value[i] == 34) {
+                output = output + value[first:i] + value[i - slashes:i] + "\\\"";
+                first = i + 1;
+            }
+            slashes = 0;
+        }
+    }
+    return output + value[first:value.length] + value[value.length - slashes:value.length] + "\"";
+}
+
+function runCommand(command: string, args: string[]): i32 {
+    const windows = process.platform == "win32";
+    let quoted = "";
+    for (let i: usize = 0; i < args.length; i++) {
+        if (windows) quoted = quoted + " " + windowsQuote(args[i]);
+        else quoted = quoted + " " + shellQuote(args[i]);
+    }
+    if (!windows) {
+        const status = process.system(command + quoted);
+        if (status < 0) return 1;
+        const signal = status % 128;
+        if (signal != 0) return 128 + signal;
+        return status / 256;
+    }
+
+    // Launch cmd directly with inherited I/O. Delayed expansion inserts the quoted
+    // arguments after cmd has parsed operators, so argument text stays data.
+    process.env.PAPERCLIP_INTERNAL_COMMAND = copy command;
+    process.env.PAPERCLIP_INTERNAL_ARGS = move quoted;
+    const status = process.system("powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"" +
+        "$info = New-Object System.Diagnostics.ProcessStartInfo; " +
+        "$info.FileName = $env:ComSpec; $info.UseShellExecute = $false; " +
+        "$line = $env:PAPERCLIP_INTERNAL_COMMAND; $flags = '/d /v:off /s /c '; " +
+        "if ($env:PAPERCLIP_INTERNAL_ARGS) { $flags = '/d /v:on /s /c '; $line += '!PAPERCLIP_INTERNAL_ARGS!' }; " +
+        "$info.Arguments = $flags + [char]34 + $line + [char]34; " +
+        "$child = [Diagnostics.Process]::Start($info); $child.WaitForExit(); exit $child.ExitCode\"");
+    process.env.unset("PAPERCLIP_INTERNAL_COMMAND");
+    process.env.unset("PAPERCLIP_INTERNAL_ARGS");
+    return status;
+}
+
+function projectManifest(): string {
+    let directory = process.cwd();
+    while (true) {
+        const file = path.join(directory, "paperclip.json");
+        if (fs.existsSync(file)) return copy file;
+        const parent = path.dirname(directory);
+        if (parent == directory) die("No paperclip.json in the current directory or its parents.");
+        directory = copy parent;
+    }
+    return "";
+}
+
+function script(scripts: JsonValue, name: string): string {
+    if (JSON.kind(scripts) == JSON.Null) return "";
+    const value = JSON.get(scripts, name);
+    if (JSON.kind(value) == JSON.Null) return "";
+    if (JSON.kind(value) != JSON.String) die("scripts." + name + " must be a command string.");
+    return JSON.asString(value).trim();
+}
+
+function compilerDriver(): string {
+    const configured = process.env.PAPER_CLI;
+    if (configured.length > 0) {
+        const file = path.resolve(configured);
+        if (!fs.existsSync(file)) die("PAPER_CLI does not exist: " + file);
+        return copy file;
+    }
+    if (process.platform == "win32") {
+        // The official paper.cmd sits beside its Node driver. Invoke the driver
+        // directly so the batch wrapper does not parse forwarded arguments again.
+        const directories = process.env.PATH.split(";");
+        for (let i: usize = 0; i < directories.length; i++) {
+            const directory = directories[i].trim();
+            if (directory.length == 0) continue;
+            const candidate = path.resolve(directory, "paper.mjs");
+            if (fs.existsSync(path.resolve(directory, "paper.cmd")) && fs.existsSync(candidate)) return copy candidate;
+        }
+    }
+    return "";
+}
+
+function runEntry(manifest: JsonValue, driver: string, args: string[]): i32 {
+    const main = JSON.get(manifest, "main");
+    let entry = "main.paper";
+    if (JSON.kind(main) != JSON.Null) {
+        if (JSON.kind(main) != JSON.String) die("main must be a Paper source path.");
+        entry = JSON.asString(main);
+    }
+    if (path.extname(entry) != ".paper" || !fs.existsSync(entry) || !fs.statSync(entry).isFile()) {
+        die("Paper entry point not found: " + entry + ". Set scripts.start or main in paperclip.json.");
+    }
+    const command: string[] = [];
+    if (driver.length > 0) command.push(copy driver);
+    command.push("run");
+    command.push(path.resolve(entry));
+    if (args.length > 0) command.push("--");
+    for (let i: usize = 0; i < args.length; i++) command.push(copy args[i]);
+    if (driver.length > 0) return runCommand("node", command);
+    return runCommand("paper", command);
+}
+
+export function startProject(args: string[]): void {
+    const file = projectManifest();
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!manifest.ok || !isManifest(manifest.value)) die("Expected a Paperclip v1 manifest at " + file);
+    const scripts = JSON.get(manifest.value, "scripts");
+    if (JSON.kind(scripts) != JSON.Null && JSON.kind(scripts) != JSON.Object) die("scripts must be an object.");
+    const before = script(scripts, "prestart");
+    const start = script(scripts, "start");
+    const after = script(scripts, "poststart");
+    let driver = "";
+    if (start.length == 0) driver = compilerDriver();
+    process.chdir(path.dirname(file));
+    const empty: string[] = [];
+    if (before.length > 0) {
+        const status = runCommand(before, empty);
+        if (status != 0) process.exit(status);
+    }
+    let status: i32 = 0;
+    if (start.length > 0) status = runCommand(start, args);
+    else status = runEntry(manifest.value, driver, args);
+    if (status == 0 && after.length > 0) status = runCommand(after, empty);
+    if (status != 0) process.exit(status);
+}

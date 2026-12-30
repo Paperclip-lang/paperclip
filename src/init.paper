@@ -1,0 +1,150 @@
+import { bytes } from "std:bytes";
+import { fs } from "std:fs";
+import { JSON } from "std:json";
+import { path } from "std:path";
+import { process } from "std:process";
+import { die } from "./cli";
+import { portableSegment } from "./vendor/ustar";
+import { validName } from "./manifest";
+
+extern function linuxGetchar(): i32 from "libc.so.6" as "getchar";
+extern function windowsGetchar(): i32 from "ucrtbase.dll" as "getchar";
+
+function inputByte(): i32 {
+    const windows = process.platform == "win32";
+    unsafe {
+        if (windows) return windowsGetchar();
+        return linuxGetchar();
+    }
+}
+
+function prompt(label: string, value: string): string {
+    if (value.length > 0) print(label + " (" + value + "):");
+    else print(label + ":");
+    const line: u8[] = [];
+    let byte = inputByte();
+    while (byte >= 0 && byte != 10) {
+        line.push(byte as u8);
+        byte = inputByte();
+    }
+    if (byte < 0 && line.length == 0) die("Input ended. Use paperclip init -y to accept defaults.");
+    const answer = bytes.toString(line).trim();
+    if (answer.length == 0) return copy value;
+    return copy answer;
+}
+
+function defaultName(): string {
+    const directory = path.basename(process.cwd());
+    const alphabet = "abcdefghijklmnopqrstuvwxyz";
+    let name = "";
+    let separator = false;
+    for (let i: usize = 0; i < directory.length && name.length < 120; i++) {
+        const c = directory[i];
+        if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57)) {
+            if (separator && name.length < 119) name = name + "-";
+            if (c >= 65 && c <= 90) {
+                const index = (c - 65) as usize;
+                name = name + alphabet[index:index + 1];
+            } else name = name + directory[i:i + 1];
+            separator = false;
+        } else if (name.length != 0) separator = true;
+    }
+    if (!validName(name)) return "paper-project";
+    return move name;
+}
+
+function validVersion(version: string): bool {
+    if (version.length > 80 || !portableSegment(version)) return false;
+    const sections = version.split("-");
+    const core = sections[0].split(".");
+    if (core.length != 3) return false;
+    for (let i: usize = 0; i < core.length; i++) {
+        const part = copy core[i];
+        if (part.length == 0 || (part.length > 1 && part[0] == 48)) return false;
+        for (let j: usize = 0; j < part.length; j++) {
+            if (part[j] < 48 || part[j] > 57) return false;
+        }
+    }
+    if (sections.length == 1) return true;
+    const offset = sections[0].length + 1;
+    const identifiers = version[offset:version.length].split(".");
+    for (let i: usize = 0; i < identifiers.length; i++) {
+        const part = copy identifiers[i];
+        if (part.length == 0) return false;
+        let numeric = true;
+        for (let j: usize = 0; j < part.length; j++) {
+            const c = part[j];
+            if (c >= 48 && c <= 57) continue;
+            if (c != 45 && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122)) return false;
+            numeric = false;
+        }
+        if (numeric && part.length > 1 && part[0] == 48) return false;
+    }
+    return true;
+}
+
+function entryFile(value: string): string {
+    let entry = copy value;
+    if (entry.length >= 2 && entry[0:2] == "./") entry = entry[2:entry.length];
+    if (entry.length <= 6 || entry.length > 100 || path.extname(entry) != ".paper") {
+        die("Entry point must be a relative .paper file.");
+    }
+    const parts = entry.split("/");
+    for (let i: usize = 0; i < parts.length; i++) {
+        if (!portableSegment(parts[i])) die("Entry point must be a portable path inside the project.");
+    }
+    return move entry;
+}
+
+export function initProject(yes: bool): void {
+    const file = "paperclip.json";
+    if (fs.existsSync(file)) die("paperclip.json already exists.");
+    let name = defaultName();
+    let version = "1.0.0";
+    let description = "";
+    let entry = "main.paper";
+    let repository = "";
+    let author = "";
+    let license = "";
+    const keywords: string[] = [];
+    if (!yes) {
+        name = prompt("Package name", name);
+        if (!validName(name)) die("Invalid package name: " + name);
+        version = prompt("Version", version);
+        if (!validVersion(version)) die("Invalid version: " + version);
+        description = prompt("Description", "");
+        entry = entryFile(prompt("Entry point", entry));
+        repository = prompt("Repository URL", "");
+        const tags = prompt("Keywords (comma-separated)", "").split(",");
+        for (let i: usize = 0; i < tags.length; i++) {
+            const tag = tags[i].trim();
+            if (tag.length > 0) keywords.push(copy tag);
+        }
+        author = prompt("Author", "");
+        license = prompt("License (SPDX identifier)", "");
+    }
+    let text = "{\n  \"manifestVersion\": 1,\n  \"name\": " + JSON.stringify(name) +
+        ",\n  \"version\": " + JSON.stringify(version) + ",\n  \"description\": " + JSON.stringify(description) +
+        ",\n  \"main\": " + JSON.stringify("./" + entry) + ",\n  \"files\": [" + JSON.stringify(entry) + "],\n";
+    if (repository.length > 0) text = text + "  \"repository\": " + JSON.stringify(repository) + ",\n";
+    if (keywords.length > 0) text = text + "  \"keywords\": " + JSON.stringify(keywords) + ",\n";
+    if (author.length > 0) text = text + "  \"author\": " + JSON.stringify(author) + ",\n";
+    if (license.length > 0) text = text + "  \"license\": " + JSON.stringify(license) + ",\n";
+    text = text + "  \"dependencies\": {}\n}\n";
+    if (!yes) {
+        print(text);
+        const confirm = prompt("Write paperclip.json? (yes/no)", "yes");
+        if (confirm != "yes" && confirm != "y" && confirm != "Y") {
+            print("Initialization cancelled.");
+            return;
+        }
+    }
+
+    const staging = fs.mkdtempSync(".paperclip-init-");
+    const pending = path.join(staging, file);
+    fs.writeFileSync(pending, text, "utf8");
+    fs.copyFileSync(pending, file, fs.constants.COPYFILE_EXCL);
+    fs.unlinkSync(pending);
+    fs.rmdirSync(staging);
+    print("Wrote " + path.resolve(file));
+}

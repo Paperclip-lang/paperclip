@@ -1,4 +1,5 @@
 import { JSON, JsonValue } from "std:json";
+import { portableSegment } from "./vendor/ustar";
 
 // Scan object keys in the std:json serialization. JSON handles escaping and parsing.
 export function keys(value: JsonValue): string[] {
@@ -48,4 +49,27 @@ export function setDependency(manifest: JsonValue, name: string, version: string
         }
     }
     return text + "  \"dependencies\": " + next + "\n}\n";
+}
+
+function namePart(part: string): bool {
+    if (!portableSegment(part)) return false;
+    for (let i: usize = 0; i < part.length; i++) {
+        const c = part[i];
+        if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) continue;
+        if (i == 0 || (c != 95 && c != 45)) return false;
+    }
+    return true;
+}
+
+export function validName(name: string): bool {
+    if (name.length == 0 || name.length > 120) return false;
+    if (name[0] != 64) return namePart(name);
+    const parts = name[1:name.length].split("/");
+    return parts.length == 2 && namePart(parts[0]) && namePart(parts[1]);
+}
+
+export function isManifest(value: JsonValue): bool {
+    if (JSON.kind(value) != JSON.Object) return false;
+    const format = JSON.get(value, "manifestVersion");
+    return JSON.kind(format) == JSON.Number && JSON.numberText(format) == "1";
 }

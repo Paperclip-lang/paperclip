@@ -100,7 +100,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           node "$PAPER_CLI" build src/main.paper -O2 -o "build/$EXECUTABLE"
-          PAPERCLIP_TEST_FIXTURE=1 PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/install.test.mjs
+          PAPERCLIP_TEST_FIXTURE=1 PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/*.test.mjs
           if [[ "$PLATFORM" == windows-x64 ]]; then
             zip -qj "build/$ARCHIVE" "build/$EXECUTABLE" README.md
           else

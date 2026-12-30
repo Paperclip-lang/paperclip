@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+const cli = resolve(process.env.PAPERCLIP_EXE ?? "build/paperclip");
+const runner = process.env.PAPERCLIP_TEST_RUNNER;
+const compiler = process.env.PAPER_CLI;
+const program = runner ?? cli;
+const prefix = runner ? [cli] : [];
+
+async function project(t) {
+  const parent = await mkdtemp(join(tmpdir(), "paperclip-cli-"));
+  const path = join(parent, "Example Project");
+  await mkdir(path);
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  return path;
+}
+
+function run(cwd, ...args) {
+  return exec(program, [...prefix, ...args], { cwd, timeout: 60000 });
+}
+
+function interactive(cwd, answers) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, [...prefix, "init"], { cwd, timeout: 10000 });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", data => { stdout += data; });
+    child.stderr.setEncoding("utf8").on("data", data => { stderr += data; });
+    child.stdin.on("error", reject);
+    child.once("error", reject);
+    child.once("close", code => {
+      if (code === 0) resolve(stdout);
+      else reject(new Error("init failed with exit code " + code + "\n" + stderr));
+    });
+    child.stdin.end(answers.join("\n") + "\n");
+  });
+}
+
+test("shows general and command-specific help without side effects", async t => {
+  const cwd = await project(t);
+  for (const args of [[], ["--help"], ["-h"], ["help"]]) {
+    const { stdout } = await run(cwd, ...args);
+    assert.match(stdout, /init[\s\S]+install[\s\S]+add[\s\S]+start[\s\S]+help/);
+    assert.match(stdout, /https:\/\/clip\.paperlang\.org/);
+  }
+  for (const command of ["init", "install", "add", "start"]) {
+    for (const args of [["help", command], [command, "--help"], [command, "-h"]]) {
+      const { stdout } = await run(cwd, ...args);
+      assert.match(stdout, new RegExp("Usage: paperclip " + command));
+    }
+  }
+  await assert.rejects(run(cwd, "bad-command"), /Unknown command/);
+  await assert.rejects(readFile(join(cwd, "paperclip.json")), { code: "ENOENT" });
+});
+
+test("init supports defaults and interactive metadata without overwriting existing files", async t => {
+  const cwd = await project(t);
+  const manifestPath = join(cwd, "paperclip.json");
+  await run(cwd, "init", "--yes");
+  const original = await readFile(manifestPath, "utf8");
+  assert.deepEqual(JSON.parse(original), {
+    manifestVersion: 1, name: "example-project", version: "1.0.0", description: "",
+    main: "./main.paper", files: ["main.paper"], dependencies: {},
+  });
+  await assert.rejects(run(cwd, "init", "-y"), /already exists/);
+  assert.equal(await readFile(manifestPath, "utf8"), original);
+
+  const other = join(cwd, "other");
+  await mkdir(other);
+  const answers = ["@example/tool", "2.0.1-rc.1", "A Paper tool", "src/main.paper",
+    "https://example.org/repo", "paper, tools", "Contributor", "MIT"];
+  assert.match(await interactive(other, [...answers, "no"]), /cancelled/);
+  await assert.rejects(readFile(join(other, "paperclip.json")), { code: "ENOENT" });
+  await interactive(other, [...answers, "yes"]);
+  assert.deepEqual(JSON.parse(await readFile(join(other, "paperclip.json"), "utf8")), {
+    manifestVersion: 1, name: "@example/tool", version: "2.0.1-rc.1", description: "A Paper tool",
+    main: "./src/main.paper", files: ["src/main.paper"], repository: "https://example.org/repo",
+    keywords: ["paper", "tools"], author: "Contributor", license: "MIT", dependencies: {},
+  });
+});
+
+const hostToolsUnavailable = runner && process.platform !== "win32" && "Requires native Windows Node.js and PowerShell";
+
+test("start runs hooks and the configured shell command from the project root", { skip: hostToolsUnavailable }, async t => {
+  const cwd = await project(t);
+  const child = join(cwd, "subdirectory");
+  await mkdir(child);
+  await writeFile(join(cwd, "inspect.cjs"), [
+    'const { basename } = require("node:path");',
+    'console.log(JSON.stringify([basename(process.cwd()), ...process.argv.slice(2)]));',
+    'if (process.argv[2] === "failure") process.exit(7);',
+  ].join("\n"));
+  const manifest = join(cwd, "paperclip.json");
+  await writeFile(manifest, JSON.stringify({
+    manifestVersion: 1, scripts: {
+      prestart: "echo prestart",
+      start: "node inspect.cjs",
+      poststart: "echo poststart",
+    },
+  }));
+  const args = ["has spaces", "", "--help", "a&b", 'say "hi"', "tail\\", "%PATH%!", "бумага"];
+  const { stdout } = await run(child, "start", "--", ...args);
+  const lines = stdout.trim().split(/\r?\n/);
+  assert.deepEqual(lines, ["prestart", JSON.stringify(["Example Project", ...args]), "poststart"]);
+  await assert.rejects(run(child, "start", "--", "failure"), error => {
+    assert.equal(error.code, 7);
+    assert.match(error.stdout, /prestart/);
+    assert.doesNotMatch(error.stdout, /poststart/);
+    return true;
+  });
+});
+
+test("start runs a Paper entry point when scripts.start is absent", { skip: hostToolsUnavailable || !compiler }, async t => {
+  const cwd = await project(t);
+  await run(cwd, "init", "-y");
+  await writeFile(join(cwd, "main.paper"), [
+    'import { process } from "std:process";',
+    'function main(): i32 {',
+    '    print(process.argv[1]);',
+    '    return 9;',
+    '}',
+  ].join("\n"));
+  await assert.rejects(run(cwd, "start", "--", "hello Paper"), error => {
+    assert.equal(error.code, 9, error.stderr);
+    assert.equal(error.stdout.trim(), "hello Paper");
+    return true;
+  });
+});

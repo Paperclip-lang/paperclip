@@ -1,0 +1,58 @@
+import { console } from "std:console";
+import { process } from "std:process";
+
+export function die(message: string): void {
+    console.error(message);
+    process.exit(1);
+}
+
+export function printHelp(command: string): void {
+    if (command == "") {
+        print("Paperclip · Package manager for Paper");
+        print("");
+        print("Usage: paperclip <command> [options]");
+        print("");
+        print("Commands:");
+        print("  init       Create a paperclip.json for the current directory");
+        print("  install    Install dependencies from paperclip.json or add packages");
+        print("  add        Add packages to dependencies and install them");
+        print("  start      Run the project's start script or Paper entry point");
+        print("  help       Show general or command-specific help");
+        print("");
+        print("Options:");
+        print("  -h, --help       Show help for the current command");
+        print("  --registry URL   Override the registry for add and install");
+        print("");
+        print("Environment:");
+        print("  PAPERCLIP_REGISTRY   Registry URL (default: https://registry.paperlang.org)");
+        print("  PAPER_CLI            Path to paper.mjs used by start (default: paper on PATH)");
+        print("");
+        print("Run paperclip help <command> for details.");
+        print("Website: https://clip.paperlang.org");
+        return;
+    }
+    if (command == "init") {
+        print("Usage: paperclip init [-y | --yes]");
+        print("Create paperclip.json in the current directory. Use -y or --yes to accept the defaults.");
+        print("The default entry point is ./main.paper. An existing manifest is preserved.");
+    } else if (command == "install") {
+        print("Usage: paperclip install [package[@version-or-range] ...] [--registry URL]");
+        print("With no packages, install dependencies from the current directory's paperclip.json.");
+        print("With packages, add them to dependencies and install the new dependency graph.");
+        print("Examples: paperclip install; paperclip install @network/fetch@0.2.0");
+    } else if (command == "add") {
+        print("Usage: paperclip add <package[@version-or-range]> [...] [--registry URL]");
+        print("Save and install one or more packages. Names without a range save the resolved version.");
+        print("Example: paperclip add @network/fetch");
+    } else if (command == "start") {
+        print("Usage: paperclip start [-- <args...>]");
+        print("Run scripts.start, or run the manifest's main entry (default: ./main.paper) with Paper.");
+        print("Run scripts.prestart before starting and scripts.poststart after success.");
+        print("Arguments after -- go to the start command. Run from the project root or a subdirectory.");
+    } else if (command == "help") {
+        print("Usage: paperclip help [command]");
+        print("Show general help or usage for one command.");
+    } else {
+        die("Unknown command: " + command + ". Run paperclip --help.");
+    }
+}
