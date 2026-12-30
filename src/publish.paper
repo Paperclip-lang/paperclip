@@ -1,0 +1,256 @@
+import { die } from "@utils/cli";
+import { bytes, ByteBuffer } from "std:bytes";
+import { fs } from "std:fs";
+import { http } from "std:http";
+import { io, Stream } from "std:io";
+import { JSON } from "std:json";
+import { path } from "std:path";
+import { process } from "std:process";
+import { isManifest, validName } from "./manifest";
+import { lower, safePath } from "./vendor/ustar";
+
+class ArchiveFile {
+    name: string;
+    key: string;
+    size: usize;
+    mode: usize;
+
+    constructor(name: string, size: usize, mode: usize) {
+        this.name = copy name;
+        this.key = lower(name);
+        this.size = size;
+        this.mode = mode;
+    }
+}
+
+function before(left: string, right: string): bool {
+    let i: usize = 0;
+    while (i < left.length && i < right.length) {
+        if (left[i] != right[i]) return left[i] < right[i];
+        i++;
+    }
+    return left.length < right.length;
+}
+
+function entryEnd(size: usize): usize {
+    return 512 + size + (512 - size % 512) % 512;
+}
+
+class ArchivePlan {
+    root: string;
+    files: ArchiveFile[];
+    size: usize;
+
+    constructor(root: string) {
+        this.root = copy root;
+        this.files = [];
+        this.size = 1024;
+    }
+
+    add(name: string, size: usize, mode: usize): void {
+        const entry = new ArchiveFile(name, size, mode);
+        for (let i: usize = 0; i < this.files.length; i++) {
+            if (this.files[i].key == entry.key) {
+                if (this.files[i].name != name) die("Case-insensitive path collision: " + name);
+                return;
+            }
+        }
+        if (this.files.length >= 4096) die("Package contains more than 4096 files");
+        if (size > 67108864 || entryEnd(size) > 67108864 - this.size) die("Package exceeds 64 MiB");
+        this.size += entryEnd(size);
+        this.files.push(move entry);
+    }
+
+    visit(name: string): void {
+        if (name.length > 100 || !safePath(name)) die("Invalid portable package path: " + name);
+        const components = name.split("/");
+        let file = copy this.root;
+        for (let i: usize = 0; i < components.length; i++) {
+            file = path.join(file, components[i]);
+            if (!fs.existsSync(file)) die("Package file does not exist: " + name);
+            const stats = fs.lstatSync(file);
+            if (stats.isSymbolicLink()) die("Symbolic links are unsupported: " + name);
+            if (i + 1 == components.length) {
+                if (stats.isDirectory()) {
+                    const children = fs.readdirSync(file);
+                    for (let j: usize = 0; j < children.length; j++) this.visit(name + "/" + children[j]);
+                } else {
+                    if (!stats.isFile() || stats.size > 67108864) die("Unsupported or oversized package file: " + name);
+                    let mode: usize = 420;
+                    if ((stats.mode / 64) % 2 != 0 || (stats.mode / 8) % 2 != 0 || stats.mode % 2 != 0) mode = 493;
+                    this.add(name, stats.size as usize, mode);
+                }
+            } else if (!stats.isDirectory()) {
+                die("Invalid package directory: " + name);
+            }
+        }
+    }
+}
+
+function archiveOrder(files: ArchiveFile[]): usize[] {
+    // Keep the manifest first and sort the other entries independently of filesystem order.
+    const order: usize[] = [0];
+    for (let j: usize = 1; j < files.length; j++) {
+        order.push(j);
+        let at = order.length - 1;
+        while (at > 1 && before(files[j].name, files[order[at - 1]].name)) {
+            order[at] = order[at - 1];
+            at--;
+        }
+        order[at] = j;
+    }
+    return move order;
+}
+
+function octal(data: ByteBuffer, start: usize, width: usize, input: usize): void {
+    let value = input;
+    let i = start + width - 1;
+    while (i > start) {
+        i--;
+        data[i] = (48 + value % 8) as u8;
+        value /= 8;
+    }
+}
+
+function header(entry: ArchiveFile): ByteBuffer {
+    const data = bytes.alloc(512);
+    for (let i: usize = 0; i < entry.name.length; i++) data[i] = entry.name[i];
+    octal(data, 100, 8, entry.mode);
+    octal(data, 108, 8, 0);
+    octal(data, 116, 8, 0);
+    octal(data, 124, 12, entry.size);
+    octal(data, 136, 12, 0);
+    for (let i: usize = 148; i < 156; i++) data[i] = 32;
+    data[156] = 48;
+    const magic = "ustar\0" + "00";
+    for (let i: usize = 0; i < magic.length; i++) data[257 + i] = magic[i];
+    let checksum: usize = 0;
+    for (let i: usize = 0; i < 512; i++) checksum += data[i] as usize;
+    octal(data, 148, 7, checksum);
+    data[154] = 0;
+    data[155] = 32;
+    return move data;
+}
+
+function writeContents(upload: Stream, file: string, size: usize): void {
+    const input = io.openRead(file);
+    let offset: usize = 0;
+    while (offset < size) {
+        let count: usize = 65536;
+        if (count > size - offset) count = size - offset;
+        const chunk = input.read(count);
+        if (chunk.length == 0) die("Package file changed while being read: " + file);
+        upload.write(chunk);
+        offset += chunk.length;
+    }
+    if (input.read(1).length != 0) die("Package file changed while being read: " + file);
+}
+
+function allowedOrigin(origin: string): bool {
+    const parts = origin.split("://");
+    if (parts.length != 2 || parts[1].length == 0) return false;
+    const authority = copy parts[1];
+    for (let i: usize = 0; i < authority.length; i++) {
+        const c = authority[i];
+        if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
+              c == 45 || c == 46 || c == 58 || c == 91 || c == 93)) return false;
+    }
+    if (parts[0] == "https") return true;
+    if (parts[0] != "http") return false;
+    const host = authority.split(":");
+    if (host.length > 2 || (host[0] != "localhost" && host[0] != "127.0.0.1")) return false;
+    if (host.length == 1) return true;
+    if (host[1].length == 0) return false;
+    for (let i: usize = 0; i < host[1].length; i++) {
+        if (host[1][i] < 48 || host[1][i] > 57) return false;
+    }
+    return true;
+}
+
+function validToken(token: string): bool {
+    if (token.length != 47 || token[0:4] != "pcl_") return false;
+    for (let i: usize = 4; i < token.length; i++) {
+        const c = token[i];
+        if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
+              c == 45 || c == 95)) return false;
+    }
+    return true;
+}
+
+export function publishProject(argv: string[]): void {
+    let registry = process.env.PAPERCLIP_REGISTRY;
+    if (registry.length == 0) registry = "https://registry.paperlang.org";
+    let directory = "";
+    let i: usize = 2;
+    while (i < argv.length) {
+        if (argv[i] == "--registry") {
+            i++;
+            if (i == argv.length) die("Missing registry URL");
+            registry = copy argv[i];
+        } else {
+            if (directory.length != 0 || argv[i].length == 0 || argv[i][0] == 45) {
+                die("Usage: paperclip publish [directory] [--registry URL]");
+            }
+            directory = copy argv[i];
+        }
+        i++;
+    }
+    while (registry.length > 0 && registry[registry.length - 1] == 47) registry = registry[0:registry.length - 1];
+    if (!allowedOrigin(registry)) die("Publishing requires an HTTPS registry origin or a loopback HTTP registry");
+    const token = process.env.PAPERCLIP_TOKEN;
+    if (!validToken(token)) die("Set PAPERCLIP_TOKEN to a valid publishing token");
+    if (directory.length == 0) directory = ".";
+    if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) die("Package directory does not exist: " + directory);
+    const root = fs.realpathSync(directory);
+    const plan = new ArchivePlan(root);
+    const manifestFile = path.join(root, "paperclip.json");
+    if (!fs.existsSync(manifestFile)) die("No paperclip.json in the package directory");
+    const stats = fs.lstatSync(manifestFile);
+    if (!stats.isFile() || stats.isSymbolicLink() || stats.size > 67108864) die("Expected a regular paperclip.json file");
+    plan.add("paperclip.json", stats.size as usize, 420);
+    const manifestText = fs.readFileSync(manifestFile, "utf8");
+    if (manifestText.length != plan.files[0].size) die("paperclip.json changed while being read");
+    const parsed = JSON.parse(manifestText);
+    if (!parsed.ok || !isManifest(parsed.value)) die("Expected a Paperclip v1 manifest");
+    const name = JSON.asString(JSON.get(parsed.value, "name"));
+    const version = JSON.asString(JSON.get(parsed.value, "version"));
+    if (!validName(name) || name[0] != 64 || version.length == 0) die("Expected a scoped package name and version");
+    const files = JSON.get(parsed.value, "files");
+    if (JSON.kind(files) != JSON.Array) die("paperclip.json must contain a files allowlist");
+    for (let j: usize = 0; j < JSON.length(files); j++) {
+        const entry = JSON.at(files, j);
+        if (JSON.kind(entry) != JSON.String) die("The files allowlist must contain paths");
+        plan.visit(JSON.asString(entry));
+    }
+
+    const order = archiveOrder(plan.files);
+    const upload = http.openRequest("POST", registry + "/v1/publish",
+        ["Content-Type: application/x-tar", "Authorization: Bearer " + token]);
+    for (let j: usize = 0; j < plan.files.length; j++) {
+        const entry = plan.files[order[j]];
+        upload.write(header(entry));
+        if (j == 0) upload.write(bytes.fromString(manifestText));
+        else writeContents(upload, path.join(root, entry.name), entry.size);
+        const padding = (512 - entry.size % 512) % 512;
+        if (padding != 0) upload.write(bytes.alloc(padding));
+    }
+    upload.write(bytes.alloc(1024));
+    upload.end();
+    const response = http.readResponse(upload);
+    if (response.status != 201) {
+        if (response.error.length > 0) die("Publish failed: " + response.error);
+        let body = "";
+        while (body.length < 4096) {
+            const chunk = response.body.read(4096 - body.length);
+            if (chunk.length == 0) break;
+            body = body + bytes.toString(chunk);
+        }
+        const result = JSON.parse(body);
+        if (result.ok) {
+            const message = JSON.asString(JSON.get(result.value, "error"));
+            if (message.length > 0 && message.length <= 400 && message.split(token).length == 1) die(message);
+        }
+        die("Publish failed with HTTP " + JSON.stringify(response.status));
+    }
+    print("Published " + name + "@" + version);
+}

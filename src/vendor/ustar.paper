@@ -35,7 +35,7 @@ function checksum(buffer: ByteBuffer): i64 {
     return total;
 }
 
-function lower(segment: string): string {
+export function lower(segment: string): string {
     const data = bytes.fromString(segment);
     for (let i: usize = 0; i < data.length; i++) {
         if (data[i] >= 65 && data[i] <= 90) data[i] = data[i] + 32;

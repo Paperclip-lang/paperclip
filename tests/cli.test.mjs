@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -49,7 +50,7 @@ test("shows general and command-specific help without side effects", async t => 
     assert.match(stdout, /init[\s\S]+install[\s\S]+add[\s\S]+start[\s\S]+help/);
     assert.match(stdout, /https:\/\/clip\.paperlang\.org/);
   }
-  for (const command of ["init", "install", "add", "start"]) {
+  for (const command of ["init", "install", "add", "publish", "start"]) {
     for (const args of [["help", command], [command, "--help"], [command, "-h"]]) {
       const { stdout } = await run(cwd, ...args);
       assert.match(stdout, new RegExp("Usage: paperclip " + command));
@@ -57,6 +58,60 @@ test("shows general and command-specific help without side effects", async t => 
   }
   await assert.rejects(run(cwd, "bad-command"), /Unknown command/);
   await assert.rejects(readFile(join(cwd, "paperclip.json")), { code: "ENOENT" });
+});
+
+test("publish sends only the manifest and allowed files to the registry with a token", async t => {
+  const cwd = await project(t);
+  await mkdir(join(cwd, "src"));
+  const contents = "function main(): void {}\n";
+  await writeFile(join(cwd, "src", "main.paper"), contents);
+  await writeFile(join(cwd, "local.txt"), "not included");
+  await writeFile(join(cwd, "paperclip.json"), JSON.stringify({
+    manifestVersion: 1, name: "@example/tool", version: "1.1.0", files: ["src"], main: "./src/main.paper",
+  }));
+  const token = "pcl_" + "a".repeat(43);
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    requests.push({ method: request.method, url: request.url, headers: request.headers, data: Buffer.concat(chunks) });
+    response.writeHead(requests.length === 1 ? 201 : 409, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(requests.length === 1 ? { name: "@example/tool", version: "1.1.0" }
+      : { error: "@example/tool@1.1.0 already exists" }));
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const launch = (token, ...args) => exec(program, [...prefix, "publish", ...args], {
+    cwd, env: { ...process.env, PAPERCLIP_TOKEN: token, PAPERCLIP_REGISTRY: origin }, timeout: 60000,
+  });
+  await assert.rejects(launch(""), /PAPERCLIP_TOKEN/);
+  await assert.rejects(launch(token, "--registry", "http://example.org"), /requires an HTTPS registry/);
+  assert.equal(requests.length, 0);
+  const result = await launch(token, ".", "--registry", origin);
+  assert.match(result.stdout, /Published @example\/tool@1\.1\.0/);
+  assert.ok(!result.stdout.includes(token));
+  const [{ method, url, headers, data }] = requests;
+  assert.equal(method, "POST");
+  assert.equal(url, "/v1/publish");
+  assert.equal(headers.authorization, "Bearer " + token);
+  assert.equal(headers["content-type"], "application/x-tar");
+  assert.equal(headers["transfer-encoding"], "chunked");
+
+  const files = [];
+  for (let offset = 0; data[offset] !== 0;) {
+    const name = data.toString("ascii", offset, offset + 100).split("\0")[0];
+    const size = parseInt(data.toString("ascii", offset + 124, offset + 135), 8);
+    assert.equal(data.toString("ascii", offset + 257, offset + 262), "ustar");
+    files.push({ name, content: data.toString("utf8", offset + 512, offset + 512 + size) });
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  assert.deepEqual(files.map(file => file.name), ["paperclip.json", "src/main.paper"]);
+  assert.equal(files[1].content, contents);
+  await assert.rejects(launch(token), error => {
+    assert.match(error.stderr, /already exists/);
+    return !error.stderr.includes(token);
+  });
 });
 
 test("init supports defaults and interactive metadata without overwriting existing files", async t => {

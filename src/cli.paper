@@ -10,16 +10,18 @@ export function printHelp(command: string): void {
         print("  init       Create a paperclip.json for the current directory");
         print("  install    Install dependencies from paperclip.json or install packages");
         print("  add        Add packages to dependencies and install them");
+        print("  publish    Publish a scoped package using a registry token");
         print("  start      Run the project's start script or Paper entry point");
         print("  help       Show general or command-specific help");
         print("");
         print("Options:");
         print("  -h, --help       Show help for the current command");
-        print("  --registry URL   Override the registry for add and install");
+        print("  --registry URL   Override the registry for add, install and publish");
         print("  -g, --global     Install named packages and expose their commands globally");
         print("");
         print("Environment:");
         print("  PAPERCLIP_REGISTRY   Registry URL (default: https://registry.paperlang.org)");
+        print("  PAPERCLIP_TOKEN      Publishing token used by publish");
         print("  PAPERCLIP_HOME       Override the global installation directory");
         print("  PAPER_CLI            Path to paper.mjs used by start (default: paper on PATH)");
         print("");
@@ -42,6 +44,11 @@ export function printHelp(command: string): void {
         print("Save and install one or more packages. Names without a range save the resolved version.");
         print("With --global, save the packages in the global installation.");
         print("Example: paperclip add @network/fetch");
+    } else if (command == "publish") {
+        print("Usage: paperclip publish [directory] [--registry URL]");
+        print("Set PAPERCLIP_TOKEN to a token from your registry account.");
+        print("Publish the manifest's @organization/package and files from the current or given directory.");
+        print("The version in paperclip.json must exceed all previously published versions.");
     } else if (command == "start") {
         print("Usage: paperclip start [-- <args...>]");
         print("Run scripts.start, or run the manifest's main entry (default: ./main.paper) with Paper.");

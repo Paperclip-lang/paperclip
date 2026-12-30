@@ -35,6 +35,18 @@ paperclip install @network/fetch@0.2.0
 
 Packages are staged before replacing `paper_modules/`. This first version uses a flat install with one version per package and reports conflicts when the selected versions are incompatible. It performs fresh registry resolution on every install. Installation does not run package scripts.
 
+### Publish a package
+
+Create a publishing token in your registry account and set `PAPERCLIP_TOKEN` in your environment. From the directory containing `paperclip.json`, run:
+
+```sh
+paperclip publish
+```
+
+Use `paperclip publish /path/to/checkout` to publish a different directory. Set `PAPERCLIP_REGISTRY` or pass `--registry URL` to use another registry. Publishing uses HTTPS, with HTTP accepted for local loopback testing.
+
+The manifest must name a package as `@organization/package`, specify its version, and list the files to include. Your account must own the organization or be a member. Every update requires a SemVer version greater than all previous releases of the package, including prereleases and deleted releases.
+
 ### Importing a package
 
 After `paperclip install`, Paper v0.2.0 resolves `@network/fetch` through `paper_modules/` and the package manifest.
