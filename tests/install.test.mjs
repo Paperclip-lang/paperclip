@@ -13,8 +13,9 @@ const fetchRoot = resolve(process.env.PAPERCLIP_FETCH_SOURCE ?? "../network-fetc
 const compiler = process.env.PAPER_CLI;
 const runner = process.env.PAPERCLIP_TEST_RUNNER;
 const cli = resolve(process.env.PAPERCLIP_EXE ?? "build/paperclip");
-const { publish } = await import(pathToFileURL(join(registryRoot, "src/publish.mjs")));
-const { registry } = await import(pathToFileURL(join(registryRoot, "src/server.mjs")));
+const fixture = process.env.PAPERCLIP_TEST_FIXTURE === "1";
+const { publish } = await import(fixture ? "./fixture-registry.mjs" : pathToFileURL(join(registryRoot, "src/publish.mjs")));
+const { registry } = await import(fixture ? "./fixture-registry.mjs" : pathToFileURL(join(registryRoot, "src/server.mjs")));
 
 test("installs @network/fetch, resolves transitive dependencies and preserves a prior install on failure", async t => {
   const temp = await mkdtemp(join(tmpdir(), "paperclip-e2e-"));

@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    name: Build ${{ matrix.platform }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -32,12 +33,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: paperclip
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: Paperclip-lang/paperclip-registry
-          ref: 12bb0e180271617ca9cb8f1ae1a403c26ad45db5
-          path: paperclip-registry
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -97,10 +92,6 @@ jobs:
           fi
           echo "PAPER_CLI=$RUNNER_TEMP/paper-$PLATFORM/bin/paper.mjs" >> "$GITHUB_ENV"
 
-      - name: Install registry test dependencies
-        working-directory: paperclip-registry
-        run: npm ci
-
       - name: Build and verify Paperclip
         working-directory: paperclip
         env:
@@ -109,7 +100,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           node "$PAPER_CLI" build src/main.paper -O2 -o "build/$EXECUTABLE"
-          PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/install.test.mjs
+          PAPERCLIP_TEST_FIXTURE=1 PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/install.test.mjs
           if [[ "$PLATFORM" == windows-x64 ]]; then
             zip -qj "build/$ARCHIVE" "build/$EXECUTABLE" README.md
           else
