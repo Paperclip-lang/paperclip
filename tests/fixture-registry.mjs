@@ -22,6 +22,7 @@ export async function publish(source) {
   const entries = (await Promise.all(manifest.files.map(entry => files(source, entry)))).flat();
   const archive = execFileSync("tar", ["--format=ustar", "--blocking-factor=1", "-cf", "-", "--", "paperclip.json", ...entries], {
     cwd: source,
+    maxBuffer: 64 * 1024 * 1024,
   });
   const { name, version } = manifest;
   if (!packages.has(name)) packages.set(name, new Map());
