@@ -37,7 +37,7 @@ Packages are staged before replacing `paper_modules/`. This first version uses a
 
 ### Importing a package
 
-After `paperclip install`, Paper builds with [package resolution](https://github.com/nedobylskiy/paper-compiler/commit/74d37a4ee2633c76bc5aa522bcf6cb52de6b3034) resolve `@network/fetch` through `paper_modules/` and the package manifest.
+After `paperclip install`, Paper v0.2.0 resolves `@network/fetch` through `paper_modules/` and the package manifest.
 
 ```typescript
 import { fetch } from "@network/fetch";
@@ -52,7 +52,7 @@ Use `@network/fetch/async` for the async entry. On the Paper `v0.1.0` release, u
 
 ## Build and test
 
-Use the [Paper v0.1.0 compiler](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.1.0). Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.
+Use the [Paper v0.2.0 compiler](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.2.0). Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.
 
 ```sh
 export PAPER_CLI=/path/to/unpacked/paper/bin/paper.mjs
@@ -60,6 +60,6 @@ node "$PAPER_CLI" build src/main.paper -O2 -o build/paperclip
 node --test tests/*.test.mjs
 ```
 
-The test seeds a local registry, installs `@network/fetch`, resolves a transitive dependency graph and compiles a Paper program using the installed package. The registry and Fetch source checkouts can be overridden with `PAPERCLIP_REGISTRY_SOURCE` and `PAPERCLIP_FETCH_SOURCE`. On Windows set `PAPERCLIP_EXE` to the built EXE. For cross-build tests, also set `PAPERCLIP_TEST_RUNNER` to the Wine launcher.
+The test seeds a local registry, installs `@network/fetch`, resolves a transitive dependency graph and compiles and runs a Paper program that imports the installed package by name. The registry and Fetch source checkouts can be overridden with `PAPERCLIP_REGISTRY_SOURCE` and `PAPERCLIP_FETCH_SOURCE`. On Windows set `PAPERCLIP_EXE` to the built EXE. For cross-build tests, also set `PAPERCLIP_TEST_RUNNER` to the Wine launcher.
 
 GitHub Actions build and test Linux and Windows x64 binaries. CI uses a loopback server implementing the registry protocol. Run with `PAPERCLIP_TEST_FIXTURE=1` and GNU tar to use that fixture locally. A push of a `v*` tag adds both executable archives to [GitHub Releases](https://github.com/Paperclip-lang/paperclip/releases). Linux builds require a glibc-based distribution. Windows uses the system UCRT.

@@ -17,7 +17,8 @@ const fixture = process.env.PAPERCLIP_TEST_FIXTURE === "1";
 const { publish } = await import(fixture ? "./fixture-registry.mjs" : pathToFileURL(join(registryRoot, "src/publish.mjs")));
 const { registry } = await import(fixture ? "./fixture-registry.mjs" : pathToFileURL(join(registryRoot, "src/server.mjs")));
 
-test("installs @network/fetch, resolves transitive dependencies and preserves a prior install on failure", async t => {
+test("installs and imports @network/fetch by name, resolves transitive dependencies and preserves a prior install on failure", async t => {
+  assert.ok(compiler, "PAPER_CLI must point to the Paper v0.2.0 compiler's bin/paper.mjs");
   const temp = await mkdtemp(join(tmpdir(), "paperclip-e2e-"));
   const project = join(temp, "project");
   const source = join(temp, "fixture");
@@ -74,15 +75,13 @@ test("installs @network/fetch, resolves transitive dependencies and preserves a 
   const usage = join(project, "main.paper");
   const url = "http://127.0.0.1:" + server.address().port + "/v1/packages?name=%40network%2Ffetch";
   await writeFile(usage, `
-    import { fetch } from "./paper_modules/@network/fetch/src/fetch";
+    import { fetch } from "@network/fetch";
     function main(): void {
       const result = fetch("${url}");
       print(result.ok);
       print(result.status);
     }
   `);
-  if (compiler) {
-    const { stdout } = await run(process.execPath, [compiler, "run", usage], { cwd: project, timeout: 30000 });
-    assert.equal(stdout.replaceAll("\r\n", "\n"), "true\n200\n");
-  }
+  const { stdout } = await run(process.execPath, [compiler, "run", usage], { cwd: project, timeout: 30000 });
+  assert.equal(stdout.replaceAll("\r\n", "\n"), "true\n200\n");
 });
