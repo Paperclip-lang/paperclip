@@ -8,7 +8,7 @@ export function printHelp(command: string): void {
         print("");
         print("Commands:");
         print("  init       Create a paperclip.json for the current directory");
-        print("  install    Install dependencies from paperclip.json or add packages");
+        print("  install    Install dependencies from paperclip.json or install packages");
         print("  add        Add packages to dependencies and install them");
         print("  start      Run the project's start script or Paper entry point");
         print("  help       Show general or command-specific help");
@@ -16,9 +16,11 @@ export function printHelp(command: string): void {
         print("Options:");
         print("  -h, --help       Show help for the current command");
         print("  --registry URL   Override the registry for add and install");
+        print("  -g, --global     Install named packages and expose their commands globally");
         print("");
         print("Environment:");
         print("  PAPERCLIP_REGISTRY   Registry URL (default: https://registry.paperlang.org)");
+        print("  PAPERCLIP_HOME       Override the global installation directory");
         print("  PAPER_CLI            Path to paper.mjs used by start (default: paper on PATH)");
         print("");
         print("Run paperclip help <command> for details.");
@@ -30,13 +32,15 @@ export function printHelp(command: string): void {
         print("Create paperclip.json in the current directory. Use -y or --yes to accept the defaults.");
         print("The default entry point is ./main.paper. An existing manifest is preserved.");
     } else if (command == "install") {
-        print("Usage: paperclip install [package[@version-or-range] ...] [--registry URL]");
+        print("Usage: paperclip install [-g | --global] [package[@version-or-range] ...] [--registry URL]");
         print("With no packages, install dependencies from the current directory's paperclip.json.");
         print("With packages, add them to dependencies and install the new dependency graph.");
+        print("With --global, install named packages outside the project and expose their bin commands.");
         print("Examples: paperclip install; paperclip install @network/fetch@0.2.0");
     } else if (command == "add") {
-        print("Usage: paperclip add <package[@version-or-range]> [...] [--registry URL]");
+        print("Usage: paperclip add [-g | --global] <package[@version-or-range]> [...] [--registry URL]");
         print("Save and install one or more packages. Names without a range save the resolved version.");
+        print("With --global, save the packages in the global installation.");
         print("Example: paperclip add @network/fetch");
     } else if (command == "start") {
         print("Usage: paperclip start [-- <args...>]");

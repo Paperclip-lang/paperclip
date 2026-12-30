@@ -51,7 +51,8 @@ export function setDependency(manifest: JsonValue, name: string, version: string
     return text + "  \"dependencies\": " + next + "\n}\n";
 }
 
-function namePart(part: string): bool {
+export function validCommand(part: string): bool {
+    if (part.length > 120) return false;
     if (!portableSegment(part)) return false;
     for (let i: usize = 0; i < part.length; i++) {
         const c = part[i];
@@ -63,9 +64,9 @@ function namePart(part: string): bool {
 
 export function validName(name: string): bool {
     if (name.length == 0 || name.length > 120) return false;
-    if (name[0] != 64) return namePart(name);
+    if (name[0] != 64) return validCommand(name);
     const parts = name[1:name.length].split("/");
-    return parts.length == 2 && namePart(parts[0]) && namePart(parts[1]);
+    return parts.length == 2 && validCommand(parts[0]) && validCommand(parts[1]);
 }
 
 export function isManifest(value: JsonValue): bool {

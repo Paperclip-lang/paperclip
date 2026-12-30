@@ -6,6 +6,7 @@ import { path } from "std:path";
 import { process } from "std:process";
 import { die } from "@utils/cli";
 import { printHelp } from "./cli";
+import { globalHome, globalManifest, linkCommands, publishGlobal } from "./global";
 import { initProject } from "./init";
 import { startProject } from "./start";
 import { extract, portableSegment } from "./vendor/ustar";
@@ -35,9 +36,9 @@ class Install {
     registry: string;
     work: string;
     packages: Package[];
-    constructor(registry: string) {
+    constructor(registry: string, workPrefix: string) {
         this.registry = copy registry;
-        this.work = fs.mkdtempSync(".paperclip-install-");
+        this.work = fs.mkdtempSync(workPrefix);
         this.packages = [];
     }
 }
@@ -207,6 +208,23 @@ function publishInstall(state: Install): void {
     fs.renameSync(path.join(state.work, "modules"), target);
 }
 
+function publishGlobalInstall(state: Install, root: string, initial: string, content: string, manifest: JsonValue): void {
+    const image = path.join(state.work, "image");
+    fs.mkdirSync(path.join(image, "bin"), { recursive: true });
+    fs.renameSync(path.join(state.work, "modules"), path.join(image, "paper_modules"));
+    fs.writeFileSync(path.join(image, "paperclip.json"), content, "utf8");
+    const names = keys(JSON.get(manifest, "dependencies"));
+    for (let i: usize = 0; i < names.length; i++) {
+        const name = copy names[i];
+        const index = lookup(state, name);
+        const error = linkCommands(image, name, state.packages[index].manifest);
+        if (error.length != 0) abortInstall(state, error);
+    }
+    const error = publishGlobal(root, image, initial);
+    if (error.length != 0) abortInstall(state, error);
+    print("Global commands directory (add to PATH): " + path.join(root, "global", "bin"));
+}
+
 function main(): void {
     const argv = process.argv;
     if (argv.length == 1 || argv[1] == "--help" || argv[1] == "-h") {
@@ -251,26 +269,41 @@ function main(): void {
     let registry = process.env.PAPERCLIP_REGISTRY;
     if (registry.length == 0) registry = "https://registry.paperlang.org";
     const adds: PackageSpec[] = [];
+    let global = false;
     let i: usize = 2;
     while (i < argv.length) {
         if (argv[i] == "--registry") {
             i++;
             if (i == argv.length) die("Missing registry URL");
             registry = copy argv[i];
-        } else adds.push(spec(argv[i]));
+        } else if (argv[i] == "-g" || argv[i] == "--global") global = true;
+        else adds.push(spec(argv[i]));
         i++;
     }
     while (registry.length > 0 && registry[registry.length - 1] == 47) registry = registry[0:registry.length - 1];
     if (registry.length == 0) die("Missing registry URL");
+    if (global && adds.length == 0) die("Specify a package to install globally.");
     if (command == "add" && adds.length == 0) die("Specify a package to add");
     const file = "paperclip.json";
+    let root = "";
+    let workPrefix = ".paperclip-install-";
     let content = "{\"manifestVersion\":1,\"dependencies\":{}}";
-    if (fs.existsSync(file)) content = fs.readFileSync(file, "utf8");
+    if (global) {
+        root = globalHome();
+        fs.mkdirSync(root, { recursive: true });
+        root = fs.realpathSync(root);
+        workPrefix = path.join(root, ".paperclip-install-");
+        content = globalManifest(root);
+    } else if (fs.existsSync(file)) content = fs.readFileSync(file, "utf8");
     else if (adds.length == 0) die("No paperclip.json in the current directory");
 
     const initial = JSON.parse(content);
-    if (!initial.ok || !isManifest(initial.value)) die("Expected a Paperclip v1 manifest");
-    const state = new Install(registry);
+    if (!initial.ok || !isManifest(initial.value)) {
+        if (global) die("Invalid global installation at " + root);
+        die("Expected a Paperclip v1 manifest");
+    }
+    const original = copy content;
+    const state = new Install(registry, workPrefix);
     fs.mkdirSync(path.join(state.work, "modules"));
     for (let j: usize = 0; j < adds.length; j++) {
         const name = copy adds[j].name;
@@ -287,6 +320,11 @@ function main(): void {
     installGroup(state, parsed.value, "devDependencies", false);
     installGroup(state, parsed.value, "optionalDependencies", true);
     validatePeers(state);
+    if (global) {
+        publishGlobalInstall(state, root, original, content, parsed.value);
+        fs.rmSync(state.work, { recursive: true, force: true });
+        return;
+    }
     publishInstall(state);
     if (adds.length != 0) {
         const pending = path.join(state.work, "paperclip.json");

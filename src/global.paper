@@ -1,0 +1,128 @@
+import { fs } from "std:fs";
+import { JSON, JsonValue } from "std:json";
+import { path } from "std:path";
+import { process } from "std:process";
+import { die } from "@utils/cli";
+import { isManifest, keys, validCommand } from "./manifest";
+import { safePath } from "./vendor/ustar";
+
+export function globalHome(): string {
+    const override = process.env.PAPERCLIP_HOME;
+    if (override.length > 0) return path.resolve(override);
+    if (process.platform == "win32") {
+        const appData = process.env.LOCALAPPDATA;
+        if (appData.length > 0) return path.resolve(appData, "Paperclip");
+    } else {
+        const home = process.env.HOME;
+        if (home.length > 0) return path.resolve(home, ".paperclip");
+    }
+    die("Set PAPERCLIP_HOME to a directory for global packages.");
+    return "";
+}
+
+function snapshot(root: string, name: string): string {
+    const dir = path.join(root, name);
+    if (!fs.existsSync(dir)) return "";
+    const stats = fs.lstatSync(dir);
+    const manifest = path.join(dir, "paperclip.json");
+    if (!stats.isDirectory() || stats.isSymbolicLink() || !fs.existsSync(manifest)) return "invalid";
+    const file = fs.lstatSync(manifest);
+    if (!file.isFile() || file.isSymbolicLink()) return "invalid";
+    const content = fs.readFileSync(manifest, "utf8");
+    const parsed = JSON.parse(content);
+    if (!parsed.ok || !isManifest(parsed.value)) return "invalid";
+    return copy content;
+}
+
+export function globalManifest(root: string): string {
+    const current = snapshot(root, "global");
+    if (current.length > 0) return copy current;
+    const previous = snapshot(root, ".global-previous");
+    if (previous.length > 0) return copy previous;
+    return "{\"manifestVersion\":1,\"dependencies\":{}}";
+}
+
+function target(value: JsonValue): string {
+    if (JSON.kind(value) != JSON.String) return "";
+    const entry = JSON.asString(value);
+    if (entry.length <= 2 || entry.length > 102 || entry[0:2] != "./") return "";
+    const relative = entry[2:entry.length];
+    if (!safePath(relative) || relative == "paperclip.json") return "";
+    return copy relative;
+}
+
+export function linkCommands(image: string, name: string, manifest: JsonValue): string {
+    const bins = JSON.get(manifest, "bin");
+    if (JSON.kind(bins) == JSON.Null) return "";
+    const single = JSON.kind(bins) == JSON.String;
+    if (!single && JSON.kind(bins) != JSON.Object) return "Expected a bin path or command map in " + name;
+    const commands = keys(bins);
+    if (single) commands.push(path.posix.basename(name));
+    if (commands.length == 0) return "Expected a non-empty bin object in " + name;
+    const windows = process.platform == "win32";
+    let linked = false;
+    for (let i: usize = 0; i < commands.length; i++) {
+        const command = copy commands[i];
+        if (!validCommand(command)) return "Invalid global command name: " + command;
+        let value = copy bins;
+        if (!single) value = JSON.get(bins, command);
+        let entry = target(value);
+        if (JSON.kind(value) == JSON.Object) {
+            const platforms = keys(value);
+            if (platforms.length == 0) return "Missing bin targets for " + command;
+            for (let j: usize = 0; j < platforms.length; j++) {
+                const platform = copy platforms[j];
+                if (platform != "linux" && platform != "win32") return "Unsupported bin platform: " + platform;
+                const candidate = target(JSON.get(value, platform));
+                if (candidate.length == 0) return "Invalid bin target for " + command;
+                if (platform == process.platform) entry = copy candidate;
+            }
+            if (entry.length == 0) continue;
+        } else if (entry.length == 0) return "Invalid bin target for " + command;
+
+        const packaged = path.join("paper_modules", name, entry);
+        const file = path.join(image, packaged);
+        if (!fs.existsSync(file) || !fs.lstatSync(file).isFile()) return "Missing bin file for " + command + ": " + entry;
+        const relative = path.join("..", packaged);
+        if (windows) {
+            const extension = path.extname(entry);
+            if (extension != ".exe" && extension != ".cmd" && extension != ".bat") {
+                return "Windows bin targets must end in .exe, .cmd or .bat: " + entry;
+            }
+            const shim = path.join(image, "bin", command + ".cmd");
+            if (fs.existsSync(shim)) return "Conflicting global command: " + command;
+            fs.writeFileSync(shim, "@echo off\r\n@setlocal DisableDelayedExpansion\r\n\"%~dp0" + relative + "\" %*\r\n", { flag: "wx" });
+        } else {
+            const mode = fs.statSync(file).mode;
+            if ((mode / 64) % 2 == 0) return "Bin file is not executable: " + entry;
+            const link = path.join(image, "bin", command);
+            if (fs.existsSync(link)) return "Conflicting global command: " + command;
+            fs.symlinkSync(relative, link, "file");
+        }
+        linked = true;
+    }
+    if (!linked) return "No commands for " + process.platform + " in " + name;
+    return "";
+}
+
+export function publishGlobal(root: string, image: string, expected: string): string {
+    const lock = path.join(root, ".global-lock");
+    if (fs.existsSync(lock)) return "Global install is locked: " + lock;
+    fs.writeFileSync(lock, "", { flag: "wx" });
+    const current = snapshot(root, "global");
+    const backup = snapshot(root, ".global-previous");
+    if (current == "invalid" || backup == "invalid" || globalManifest(root) != expected) {
+        fs.unlinkSync(lock);
+        return "Global installation changed or is invalid. Check " + root + " and retry.";
+    }
+    const previous = path.join(root, ".global-previous");
+    const destination = path.join(root, "global");
+    if (current.length > 0) {
+        if (backup.length > 0) fs.rmSync(previous, { recursive: true, force: true });
+        fs.renameSync(destination, previous);
+    }
+    fs.renameSync(image, destination);
+    if (fs.existsSync(previous)) fs.rmSync(previous, { recursive: true, force: true });
+    fs.unlinkSync(lock);
+    return "";
+}

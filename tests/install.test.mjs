@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -84,4 +84,79 @@ test("installs and imports @network/fetch by name, resolves transitive dependenc
   `);
   const { stdout } = await run(process.execPath, [compiler, "run", usage], { cwd: project, timeout: 30000 });
   assert.equal(stdout.replaceAll("\r\n", "\n"), "true\n200\n");
+});
+
+test("globally installs and upgrades commands without modifying the project", async t => {
+  const temp = await mkdtemp(join(tmpdir(), "paperclip-global-"));
+  const project = join(temp, "project");
+  const source = join(temp, "fixture");
+  const home = join(temp, "Global Store");
+  const data = join(temp, "data");
+  const server = registry(data);
+  const windows = process.platform === "win32" || Boolean(runner);
+  t.after(async () => {
+    server.closeAllConnections();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+    await rm(temp, { recursive: true, force: true });
+  });
+  await mkdir(project);
+  await mkdir(join(source, "bin"), { recursive: true });
+  await writeFile(join(source, "bin", "tool"), "#!/bin/sh\nprintf '<%s>\\n' \"$1\"\nexit 7\n", { mode: 0o755 });
+  await writeFile(join(source, "bin", "tool.cmd"), "@echo off\r\necho [%~1]\r\nexit /b 7\r\n");
+  const targets = { linux: "./bin/tool", win32: "./bin/tool.cmd" };
+  for (const [name, version, bin] of [
+    ["@example/tool", "1.0.0", { "demo-tool": targets }],
+    ["@example/tool", "2.0.0", { "new-tool": targets }],
+    ["@example/conflict", "1.0.0", { "demo-tool": targets }],
+  ]) {
+    await writeFile(join(source, "paperclip.json"), JSON.stringify({
+      manifestVersion: 1, name, version, files: ["bin"], bin,
+    }));
+    await publish(source, data);
+  }
+  const native = windows ? "native.exe" : "native";
+  await copyFile(cli, join(source, "bin", native));
+  await chmod(join(source, "bin", native), 0o755);
+  await writeFile(join(source, "paperclip.json"), JSON.stringify({
+    manifestVersion: 1, name: "@example/second", version: "1.0.0", files: ["bin/" + native], bin: "./bin/" + native,
+  }));
+  await publish(source, data);
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const args = ["--registry", "http://127.0.0.1:" + server.address().port];
+  const cliRun = (...command) => run(runner ?? cli, [...(runner ? [cli] : []), ...command, ...args], {
+    cwd: project, env: { ...process.env, PAPERCLIP_HOME: "../Global Store" }, timeout: 30000,
+  });
+  const binDir = join(home, "global", "bin");
+  const commandEnv = { ...process.env, PATH: binDir + delimiter + process.env.PATH };
+  const commandPath = name => join(binDir, name + (windows ? ".cmd" : ""));
+  const localManifest = '{ "manifestVersion": 1, "name": "local" }\n';
+  await writeFile(join(project, "paperclip.json"), localManifest);
+  await assert.rejects(cliRun("install", "-g"), /Specify a package to install globally/);
+  const first = await cliRun("install", "-g", "@example/tool@1.0.0");
+  assert.match(first.stdout, /add to PATH/);
+  if (windows) {
+    assert.match(await readFile(commandPath("demo-tool"), "utf8"), /%~dp0\.\.\\paper_modules\\@example\\tool\\bin\\tool\.cmd/);
+    if (!runner) {
+      await assert.rejects(run("cmd.exe", ["/d", "/c", "demo-tool.cmd", "two words"], { cwd: project, env: commandEnv }),
+        { code: 7, stdout: "[two words]\r\n" });
+    }
+  } else {
+    assert.equal(await readlink(commandPath("demo-tool")), "../paper_modules/@example/tool/bin/tool");
+    await assert.rejects(run("demo-tool", ["two words"], { cwd: project, env: commandEnv }),
+      { code: 7, stdout: "<two words>\n" });
+  }
+  await assert.rejects(cliRun("add", "--global", "@example/conflict"), /Conflicting global command: demo-tool/);
+  assert.ok(await lstat(commandPath("demo-tool")));
+  await cliRun("add", "--global", "@example/second");
+  await cliRun("install", "@example/tool@2.0.0", "--global");
+  await assert.rejects(lstat(commandPath("demo-tool")), { code: "ENOENT" });
+  assert.ok(await lstat(commandPath("new-tool")));
+  assert.ok(await lstat(commandPath("second")));
+  if (!runner) {
+    const installed = windows ? await run("cmd.exe", ["/d", "/c", "second.cmd", "--help"], { cwd: project, env: commandEnv })
+      : await run("second", ["--help"], { cwd: project, env: commandEnv });
+    assert.match(installed.stdout, /Paperclip.*Package manager for Paper/);
+  }
+  assert.equal(await readFile(join(project, "paperclip.json"), "utf8"), localManifest);
+  await assert.rejects(stat(join(project, "paper_modules")), { code: "ENOENT" });
 });

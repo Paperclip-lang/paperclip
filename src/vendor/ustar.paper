@@ -58,7 +58,7 @@ export function portableSegment(segment: string): bool {
     return true;
 }
 
-function safePath(name: string): bool {
+export function safePath(name: string): bool {
     const parts = name.split("/");
     for (let i: usize = 0; i < parts.length; i++) {
         if (!portableSegment(parts[i])) return false;
@@ -95,9 +95,15 @@ export function extract(archive: string, destination: string): string {
             seen.push(copy key);
             const size = readOctal(entry, 124, 136);
             if (size < 0 || size > 67108864) return "invalid TAR file size";
+            const mode = readOctal(entry, 100, 108);
+            if (mode < 0 || mode > 4095) return "invalid TAR file mode";
             const target = path.join(destination, name);
             fs.mkdirSync(path.dirname(target), { recursive: true });
             if (fs.existsSync(target)) return "duplicate TAR path: " + name;
+            // Create executable entries before opening the stream. Ignore all special mode bits.
+            if ((mode / 64) % 2 != 0 || (mode / 8) % 2 != 0 || mode % 2 != 0) {
+                fs.writeFileSync(target, "", { flag: "wx", mode: 493 });
+            }
             const output = io.openWrite(target);
             let remaining = size as usize;
             while (remaining > 0) {

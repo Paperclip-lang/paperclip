@@ -50,6 +50,37 @@ function main(): void {
 
 Use `@network/fetch/async` for the async entry. On the Paper `v0.1.0` release, use `./paper_modules/@network/fetch/src/fetch` for the synchronous API.
 
+### Global commands
+
+```sh
+paperclip install --global @example/tool
+```
+
+`-g` and `--global` work with `install` and `add`. Paperclip prints the commands directory to add to your `PATH`. It defaults to `$HOME/.paperclip/global/bin` on Linux and `%LOCALAPPDATA%\Paperclip\global\bin` on Windows. Set `PAPERCLIP_HOME` to use a different installation directory. The global dependency graph is stored outside the current project.
+
+A package can declare several commands in `paperclip.json`. Each command can use one shared path or specify targets by platform:
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "@example/tool",
+  "version": "1.0.0",
+  "files": ["bin"],
+  "bin": {
+    "tool": {
+      "linux": "./bin/tool",
+      "win32": "./bin/tool.exe"
+    }
+  }
+}
+```
+
+For one command named after the package, use `"bin": "./bin/tool"`. In a command map, a string also sets a shared path for that command. Paths must be bundled files relative to the package. Windows targets must end in `.exe`, `.cmd`, or `.bat`. Packages that only expose commands can omit `main`.
+
+Paperclip creates symlinks on Linux and `.cmd` launchers on Windows. On Linux, scripts that locate companion files relative to themselves should resolve their own symlink before using its directory. Only explicitly installed packages expose commands. A command name shared by two packages fails installation. Reinstalling a package replaces its exposed commands.
+
+If Paperclip is interrupted during the final directory swap, check that no global install is running and remove `.global-lock` under `PAPERCLIP_HOME` (or its default). Retry the install to reuse the saved manifest.
+
 ## Build and test
 
 Use the [Paper v0.2.0 compiler](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.2.0) and put the released [Paperclip v0.1.0](https://github.com/Paperclip-lang/paperclip/releases/tag/v0.1.0) on your PATH to install the build dependencies. Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.
