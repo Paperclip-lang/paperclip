@@ -10,7 +10,7 @@ export function printHelp(command: string): void {
         print("  init       Create a paperclip.json for the current directory");
         print("  install    Install dependencies from paperclip.json or install packages");
         print("  add        Add packages to dependencies and install them");
-        print("  publish    Publish a scoped package using a registry token");
+        print("  publish    Publish a personal or organization package using a registry token");
         print("  start      Run the project's start script or Paper entry point");
         print("  help       Show general or command-specific help");
         print("");
@@ -47,7 +47,7 @@ export function printHelp(command: string): void {
     } else if (command == "publish") {
         print("Usage: paperclip publish [directory] [--registry URL]");
         print("Set PAPERCLIP_TOKEN to a token from your registry account.");
-        print("Publish the manifest's @organization/package and files from the current or given directory.");
+        print("Publish package-name or @organization/package from the current or given directory.");
         print("The version in paperclip.json must exceed all previously published versions.");
     } else if (command == "start") {
         print("Usage: paperclip start [-- <args...>]");

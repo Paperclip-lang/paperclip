@@ -45,7 +45,7 @@ paperclip publish
 
 Use `paperclip publish /path/to/checkout` to publish a different directory. Set `PAPERCLIP_REGISTRY` or pass `--registry URL` to use another registry. Publishing uses HTTPS, with HTTP accepted for local loopback testing.
 
-The manifest must name a package as `@organization/package`, specify its version, and list the files to include. Your account must own the organization or be a member. Every update requires a SemVer version greater than all previous releases of the package, including prereleases and deleted releases.
+The manifest must specify the package name, its version, and the files to include. Publish a personal package as `package-name`. The first successful publication claims an available name for your account. Only the owner can update or delete it. Publish an organization package as `@organization/package` if you own the organization or belong to it. Every update requires a SemVer version greater than all previous releases of the package, including prereleases and deleted releases.
 
 ### Importing a package
 

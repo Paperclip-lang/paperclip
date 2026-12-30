@@ -214,7 +214,7 @@ export function publishProject(argv: string[]): void {
     if (!parsed.ok || !isManifest(parsed.value)) die("Expected a Paperclip v1 manifest");
     const name = JSON.asString(JSON.get(parsed.value, "name"));
     const version = JSON.asString(JSON.get(parsed.value, "version"));
-    if (!validName(name) || name[0] != 64 || version.length == 0) die("Expected a scoped package name and version");
+    if (!validName(name) || version.length == 0) die("Expected a valid package name and version");
     const files = JSON.get(parsed.value, "files");
     if (JSON.kind(files) != JSON.Array) die("paperclip.json must contain a files allowlist");
     for (let j: usize = 0; j < JSON.length(files); j++) {

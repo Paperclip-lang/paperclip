@@ -75,9 +75,9 @@ test("publish sends only the manifest and allowed files to the registry with a t
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     requests.push({ method: request.method, url: request.url, headers: request.headers, data: Buffer.concat(chunks) });
-    response.writeHead(requests.length === 1 ? 201 : 409, { "Content-Type": "application/json" });
-    response.end(JSON.stringify(requests.length === 1 ? { name: "@example/tool", version: "1.1.0" }
-      : { error: "@example/tool@1.1.0 already exists" }));
+    const duplicate = requests.length === 2;
+    response.writeHead(duplicate ? 409 : 201, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(duplicate ? { error: "@example/tool@1.1.0 already exists" } : {}));
   });
   t.after(() => new Promise(resolve => server.close(resolve)));
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -112,6 +112,10 @@ test("publish sends only the manifest and allowed files to the registry with a t
     assert.match(error.stderr, /already exists/);
     return !error.stderr.includes(token);
   });
+  const personal = { ...JSON.parse(files[0].content), name: "personal-tool" };
+  await writeFile(join(cwd, "paperclip.json"), JSON.stringify(personal));
+  assert.match((await launch(token)).stdout, /Published personal-tool@1\.1\.0/);
+  assert.equal(requests.length, 3);
 });
 
 test("init supports defaults and interactive metadata without overwriting existing files", async t => {
