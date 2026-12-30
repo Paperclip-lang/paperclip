@@ -81,6 +81,18 @@ Paperclip creates symlinks on Linux and `.cmd` launchers on Windows. On Linux, s
 
 If Paperclip is interrupted during the final directory swap, check that no global install is running and remove `.global-lock` under `PAPERCLIP_HOME` (or its default). Retry the install to reuse the saved manifest.
 
+### Install and update Paperclip itself
+
+With a Paperclip binary that supports global installs, run the same command to install Paperclip from the registry or update it to the latest version:
+
+```sh
+paperclip install -g paperclip
+```
+
+Use `paperclip install -g paperclip@0.2.0` to select an exact version. Put the global commands directory earlier on `PATH` than the directory containing the bootstrap binary so subsequent invocations use the installed version.
+
+The build bundles both x64 executables and the [registry package manifest](packaging/paperclip.json) into `paperclip-package.zip`. Tagged builds use the release tag as the package version. To publish from a registry checkout, extract that ZIP to a directory and run `npm run publish:local -- /path/to/extracted-package` with the registry's `PAPERCLIP_DATA_DIR`.
+
 ## Build and test
 
 Use the [Paper v0.2.0 compiler](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.2.0) and put the released [Paperclip v0.1.0](https://github.com/Paperclip-lang/paperclip/releases/tag/v0.1.0) on your PATH to install the build dependencies. Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.

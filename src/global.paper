@@ -1,3 +1,4 @@
+import { child_process } from "std:child_process";
 import { fs } from "std:fs";
 import { JSON, JsonValue } from "std:json";
 import { path } from "std:path";
@@ -40,6 +41,19 @@ export function globalManifest(root: string): string {
     const previous = snapshot(root, ".global-previous");
     if (previous.length > 0) return copy previous;
     return "{\"manifestVersion\":1,\"dependencies\":{}}";
+}
+
+export function cleanWindowsBackup(): void {
+    const root = globalHome();
+    const current = snapshot(root, "global");
+    const previous = path.join(root, ".global-previous");
+    if (process.platform != "win32" || current.length == 0 || current == "invalid" ||
+        !fs.existsSync(path.join(root, ".global-lock")) || !fs.existsSync(previous)) {
+        die("No Windows global backup to clean.");
+    }
+    const backup = fs.lstatSync(previous);
+    if (!backup.isDirectory() || backup.isSymbolicLink()) die("Invalid global backup directory.");
+    fs.rmSync(previous, { recursive: true, force: true });
 }
 
 function target(value: JsonValue): string {
@@ -110,19 +124,33 @@ export function publishGlobal(root: string, image: string, expected: string): st
     if (fs.existsSync(lock)) return "Global install is locked: " + lock;
     fs.writeFileSync(lock, "", { flag: "wx" });
     const current = snapshot(root, "global");
-    const backup = snapshot(root, ".global-previous");
-    if (current == "invalid" || backup == "invalid" || globalManifest(root) != expected) {
+    const windows = process.platform == "win32";
+    if (current == "invalid" || globalManifest(root) != expected ||
+        (!windows && snapshot(root, ".global-previous") == "invalid")) {
         fs.unlinkSync(lock);
         return "Global installation changed or is invalid. Check " + root + " and retry.";
     }
     const previous = path.join(root, ".global-previous");
     const destination = path.join(root, "global");
     if (current.length > 0) {
-        if (backup.length > 0) fs.rmSync(previous, { recursive: true, force: true });
+        if (fs.existsSync(previous)) {
+            if (windows) {
+                // A previous executable can still be open. A child makes cleanup failure recoverable.
+                const result = child_process.spawnSync(process.argv[0], ["--paperclip-clean-windows-backup"]);
+                if (result.status != 0) {
+                    fs.unlinkSync(lock);
+                    return "Cannot remove the Windows global backup. Close commands from the previous installation and retry. " +
+                        result.error + result.stderr;
+                }
+            } else {
+                fs.rmSync(previous, { recursive: true, force: true });
+            }
+        }
         fs.renameSync(destination, previous);
     }
     fs.renameSync(image, destination);
-    if (fs.existsSync(previous)) fs.rmSync(previous, { recursive: true, force: true });
+    // Windows keeps the previous snapshot until the next install so self-updates can finish.
+    if (!windows && fs.existsSync(previous)) fs.rmSync(previous, { recursive: true, force: true });
     fs.unlinkSync(lock);
     return "";
 }

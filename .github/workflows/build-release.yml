@@ -128,9 +128,49 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  package:
+    name: Bundle Paperclip registry package
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: paperclip-*
+          path: release
+          merge-multiple: true
+      - name: Assemble package directory
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          mkdir -p package/bin
+          tar -xzf release/paperclip-linux-x64.tar.gz -C package/bin paperclip
+          unzip -qj release/paperclip-windows-x64.zip paperclip.exe -d package/bin
+          cp README.md package/README.md
+          node --input-type=module <<'JS'
+          import { readFileSync, statSync, writeFileSync } from 'node:fs';
+
+          const manifest = JSON.parse(readFileSync('packaging/paperclip.json', 'utf8'));
+          if (process.env.REF_TYPE === 'tag') manifest.version = process.env.REF_NAME.slice(1);
+          for (const file of manifest.files) {
+            if (!statSync('package/' + file).isFile()) throw new Error('Missing package file: ' + file);
+          }
+          writeFileSync('package/paperclip.json', JSON.stringify(manifest, null, 2) + '\n');
+          JS
+          (cd package && zip -q -r ../paperclip-package.zip paperclip.json README.md bin)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paperclip-registry-package
+          path: paperclip-package.zip
+          if-no-files-found: error
+          compression-level: 0
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, package]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -147,7 +187,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          assets=(release/paperclip-linux-x64.tar.gz release/paperclip-windows-x64.zip)
+          assets=(release/paperclip-linux-x64.tar.gz release/paperclip-windows-x64.zip release/paperclip-package.zip)
           for asset in "${assets[@]}"; do test -s "$asset"; done
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber

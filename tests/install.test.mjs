@@ -160,3 +160,55 @@ test("globally installs and upgrades commands without modifying the project", as
   assert.equal(await readFile(join(project, "paperclip.json"), "utf8"), localManifest);
   await assert.rejects(stat(join(project, "paper_modules")), { code: "ENOENT" });
 });
+
+test("the installed Paperclip command can update itself twice", async t => {
+  const temp = await mkdtemp(join(tmpdir(), "paperclip-self-update-"));
+  const source = join(temp, "fixture");
+  const data = join(temp, "data");
+  const home = join(temp, "Global Store");
+  const server = registry(data);
+  t.after(async () => {
+    server.closeAllConnections();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+    await rm(temp, { recursive: true, force: true });
+  });
+  const manifest = JSON.parse(await readFile(new URL("../packaging/paperclip.json", import.meta.url), "utf8"));
+  const windows = process.platform === "win32" || Boolean(runner);
+  const targets = manifest.bin.paperclip;
+  const native = windows ? targets.win32 : targets.linux;
+  const other = windows ? targets.linux : targets.win32;
+  await mkdir(join(source, "bin"), { recursive: true });
+  await copyFile(cli, join(source, native));
+  await chmod(join(source, native), 0o755);
+  await writeFile(join(source, other), "Unused target for this test platform.\n");
+  await writeFile(join(source, "README.md"), "# Paperclip\n");
+  const publishVersion = async version => {
+    await writeFile(join(source, "paperclip.json"), JSON.stringify({ ...manifest, version }));
+    await publish(source, data);
+  };
+  await publishVersion("0.2.0");
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const remote = ["--registry", "http://127.0.0.1:" + server.address().port];
+  const global = join(home, "global");
+  const bin = join(global, "bin");
+  const options = {
+    cwd: temp,
+    env: { ...process.env, PAPERCLIP_HOME: "Global Store", PATH: bin + delimiter + process.env.PATH },
+    timeout: 30000,
+  };
+  const install = ["install", "-g", "paperclip", ...remote];
+  await run(runner ?? cli, runner ? [cli, ...install] : install, options);
+  const installed = (...args) => {
+    if (runner) return run(runner, [join(global, "paper_modules", "paperclip", native), ...args], options);
+    if (windows) return run("cmd.exe", ["/d", "/c", "paperclip.cmd", ...args], options);
+    return run("paperclip", args, options);
+  };
+  for (const version of ["0.2.1", "0.2.2"]) {
+    await publishVersion(version);
+    assert.ok((await installed(...install)).stdout.includes("paperclip@" + version));
+    const active = JSON.parse(await readFile(join(global, "paper_modules", "paperclip", "paperclip.json"), "utf8"));
+    assert.equal(active.version, version);
+    await assert.rejects(lstat(join(home, ".global-lock")), { code: "ENOENT" });
+    assert.match((await installed("--help")).stdout, /Package manager for Paper/);
+  }
+});

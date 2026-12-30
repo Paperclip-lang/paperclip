@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "name": "paperclip",
+  "version": "0.2.0",
+  "description": "Native package manager for the Paper programming language.",
+  "repository": "https://github.com/Paperclip-lang/paperclip",
+  "homepage": "https://clip.paperlang.org",
+  "bin": {
+    "paperclip": {
+      "linux": "./bin/paperclip",
+      "win32": "./bin/paperclip.exe"
+    }
+  },
+  "files": ["bin/paperclip", "bin/paperclip.exe", "README.md"]
+}
