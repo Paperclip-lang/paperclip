@@ -26,6 +26,13 @@ function run(cwd, ...args) {
   return exec(program, [...prefix, ...args], { cwd, timeout: 60000 });
 }
 
+test("reports zero packages for an empty project", async t => {
+  const cwd = await project(t);
+  await writeFile(join(cwd, "paperclip.json"), '{"manifestVersion":1,"name":"empty-project"}');
+  const { stdout } = await run(cwd, "install");
+  assert.equal(stdout.trim(), "Installed 0 packages.");
+});
+
 function interactive(cwd, input) {
   return new Promise((resolve, reject) => {
     const child = spawn(program, [...prefix, "init"], { cwd, timeout: 10000 });

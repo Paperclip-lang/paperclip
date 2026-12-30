@@ -35,6 +35,8 @@ paperclip install @network/fetch@0.2.0
 
 Packages are staged before replacing `paper_modules/`. This first version uses a flat install with one version per package and reports conflicts when the selected versions are incompatible. It performs fresh registry resolution on every install. Installation does not run package scripts.
 
+In an interactive terminal, Paperclip displays byte-based progress bars while each package archive downloads and extracts. After a successful local or global install it reports the number of packages installed, including dependencies. Redirected output contains the package names and the summary.
+
 ### Publish a package
 
 Create a publishing token in your registry account and set `PAPERCLIP_TOKEN` in your environment. From the directory containing `paperclip.json`, run:

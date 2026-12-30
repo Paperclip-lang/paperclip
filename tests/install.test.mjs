@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -55,6 +55,8 @@ test("installs and imports @network/fetch by name, resolves transitive dependenc
 
   const added = await cliRun("add", "@network/fetch");
   assert.match(added.stdout, /@network\/fetch@0\.2\.0/);
+  assert.match(added.stdout.trimEnd(), /Installed 1 package\.$/);
+  assert.doesNotMatch(added.stdout, /\r(?!\n)|Downloading|Installing/);
   const manifest = await getManifest();
   assert.equal(manifest.dependencies["@network/fetch"], "0.2.0");
   assert.equal(await readFile(installed("@network", "fetch", "src", "fetch.paper"), "utf8"),
@@ -66,10 +68,15 @@ test("installs and imports @network/fetch by name, resolves transitive dependenc
   await writeFile(manifestPath, JSON.stringify(manifest));
   const all = await cliRun("install");
   assert.match(all.stdout, /@example\/helper@1\.2\.0/);
+  assert.match(all.stdout.trimEnd(), /Installed 3 packages\.$/);
   assert.equal((await getManifest()).description, manifest.description);
   assert.equal(JSON.parse(await readFile(installed("@example", "helper", "paperclip.json"), "utf8")).version, "1.2.0");
 
-  await assert.rejects(cliRun("add", "@network/absent@9.0.0"), /Cannot resolve/);
+  await assert.rejects(cliRun("add", "@network/absent@9.0.0"), error => {
+    assert.match(error.stderr, /Cannot resolve/);
+    assert.doesNotMatch(error.stdout, /Installed \d+ packages?\./);
+    return true;
+  });
   assert.deepEqual(await getManifest(), manifest);
   assert.ok((await stat(installed("@network", "fetch", "src", "fetch.paper"))).isFile());
 
@@ -135,6 +142,7 @@ test("globally installs and upgrades commands without modifying the project", as
   await assert.rejects(cliRun("install", "-g"), /Specify a package to install globally/);
   const first = await cliRun("install", "-g", "@example/tool@1.0.0");
   assert.match(first.stdout, /add to PATH/);
+  assert.match(first.stdout.trimEnd(), /Installed 1 package\.$/);
   if (windows) {
     const active = (await readFile(join(home, "global", ".active"), "utf8")).trim();
     const launcher = join(home, ".global-generations", active, "image", "bin", "demo-tool.cmd");
@@ -162,6 +170,45 @@ test("globally installs and upgrades commands without modifying the project", as
   }
   assert.equal(await readFile(join(project, "paperclip.json"), "utf8"), localManifest);
   await assert.rejects(stat(join(project, "paper_modules")), { code: "ENOENT" });
+});
+
+const hasLinuxPty = process.platform === "linux" && !runner &&
+  spawnSync("script", ["--version"]).status === 0;
+
+test("shows byte progress for downloading and installing in a terminal", { skip: !hasLinuxPty }, async t => {
+  const project = await mkdtemp(join(tmpdir(), "paperclip-progress-"));
+  const source = join(project, "fixture");
+  const data = join(project, "data");
+  const server = registry(data);
+  t.after(async () => {
+    server.closeAllConnections();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+    await rm(project, { recursive: true, force: true });
+  });
+  await mkdir(source);
+  await writeFile(join(source, "index.paper"), "export function answer(): i32 { return 42; }\n");
+  await writeFile(join(source, "payload.bin"), Buffer.alloc(256 * 1024));
+  await writeFile(join(source, "paperclip.json"), JSON.stringify({
+    manifestVersion: 1, name: "@example/progress", version: "1.0.0",
+    main: "./index.paper", files: ["index.paper", "payload.bin"],
+  }));
+  await publish(source, data);
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const { stdout } = await run("script", ["-qefc",
+    'exec "$PAPERCLIP_TEST_CLI" install --registry "$PAPERCLIP_TEST_REGISTRY" @example/progress', "/dev/null"], {
+    cwd: project,
+    env: { ...process.env, TERM: "xterm", COLUMNS: "50", PAPERCLIP_TEST_CLI: cli,
+      PAPERCLIP_TEST_REGISTRY: "http://127.0.0.1:" + server.address().port },
+    timeout: 30000,
+  });
+  for (const phase of ["Downloading", "Installing"]) {
+    const frames = [...stdout.matchAll(new RegExp("\\r(" + phase + " [^\\r\\n]+ (\\d+)%)", "g"))];
+    assert.equal(Number(frames[0]?.[2]), 0, stdout);
+    assert.equal(Number(frames.at(-1)?.[2]), 100, stdout);
+    assert.ok(frames.some(frame => Number(frame[2]) > 0 && Number(frame[2]) < 100), stdout);
+    assert.ok(frames.every(frame => frame[1].length < 50), stdout);
+  }
+  assert.match(stdout.trimEnd(), /Installed 1 package\.$/);
 });
 
 test("the installed Paperclip command can update itself with the global directory in use", async t => {

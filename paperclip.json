@@ -5,6 +5,6 @@
   "license": "Apache-2.0",
   "main": "./src/main.paper",
   "dependencies": {
-    "@utils/cli": "0.2.0"
+    "@utils/cli": "0.3.0"
   }
 }

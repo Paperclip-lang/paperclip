@@ -1,0 +1,66 @@
+import { JSON } from "std:json";
+import { env } from "std:process";
+import { columnsFromEnvironment, isStdoutTerminal, writeStdout } from "@utils/cli/terminal";
+
+export function progressColumns(): usize {
+    if (!isStdoutTerminal() || env.get("TERM") == "dumb") return 0;
+    const columns = columnsFromEnvironment();
+    if (columns == 0) return 80;
+    if (columns < 30) return 0;
+    return columns;
+}
+
+export class Gauge {
+    label: string;
+    total: u64;
+    completed: u64;
+    width: usize;
+    lastPercent: i32;
+
+    constructor(columns: usize, phase: string, name: string, total: u64) {
+        this.label = copy phase;
+        this.total = total;
+        this.completed = 0;
+        this.width = 0;
+        this.lastPercent = -1;
+        if (columns == 0) return;
+        let width: usize = 24;
+        if (columns < 60) width = 8;
+        const available = columns - phase.length - width - 10;
+        if (name.length <= available) this.label = phase + " " + name;
+        else if (available > 3) this.label = phase + " " + name[0:available - 3] + "...";
+        this.width = width;
+        this.render(0, false);
+    }
+
+    render(percent: i32, final: bool): void {
+        if (this.width == 0 || (!final && percent == this.lastPercent)) return;
+        const filled = this.width * (percent as usize) / 100;
+        let bar = "";
+        for (let i: usize = 0; i < this.width; i++) {
+            if (i < filled) bar = bar + "=";
+            else bar = bar + "-";
+        }
+        let number = JSON.stringify(percent);
+        if (percent < 100) number = " " + number;
+        if (percent < 10) number = " " + number;
+        let line = "\r" + this.label + " [" + bar + "] " + number + "%";
+        if (final) line = line + "\n";
+        if (!writeStdout(line)) this.width = 0;
+        this.lastPercent = percent;
+    }
+
+    advance(bytes: u64): void {
+        if (this.width == 0) return;
+        this.completed += bytes;
+        let percent = 99;
+        if (this.completed < this.total) percent = (this.completed * 100 / this.total) as i32;
+        this.render(percent, false);
+    }
+
+    finish(success: bool): void {
+        let percent = this.lastPercent;
+        if (success) percent = 100;
+        this.render(percent, true);
+    }
+}
