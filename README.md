@@ -79,7 +79,7 @@ For one command named after the package, use `"bin": "./bin/tool"`. In a command
 
 Paperclip creates symlinks on Linux and `.cmd` launchers on Windows. On Linux, scripts that locate companion files relative to themselves should resolve their own symlink before using its directory. Only explicitly installed packages expose commands. A command name shared by two packages fails installation. Reinstalling a package replaces its exposed commands.
 
-If Paperclip is interrupted during the final directory swap, check that no global install is running and remove `.global-lock` under `PAPERCLIP_HOME` (or its default). Retry the install to reuse the saved manifest.
+Windows keeps the commands directory in place and switches launchers to a freshly staged package tree. This lets a global install complete while an older executable or working directory is still open. If Paperclip is interrupted during publication, check that no global install is running and remove `.global-lock` under `PAPERCLIP_HOME` (or its default). Retry the install to reuse the saved manifest.
 
 ### Install and update Paperclip itself
 

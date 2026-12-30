@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -135,7 +136,9 @@ test("globally installs and upgrades commands without modifying the project", as
   const first = await cliRun("install", "-g", "@example/tool@1.0.0");
   assert.match(first.stdout, /add to PATH/);
   if (windows) {
-    assert.match(await readFile(commandPath("demo-tool"), "utf8"), /%~dp0\.\.\\paper_modules\\@example\\tool\\bin\\tool\.cmd/);
+    const active = (await readFile(join(home, "global", ".active"), "utf8")).trim();
+    const launcher = join(home, ".global-generations", active, "image", "bin", "demo-tool.cmd");
+    assert.match(await readFile(launcher, "utf8"), /%~dp0\.\.\\paper_modules\\@example\\tool\\bin\\tool\.cmd/);
     if (!runner) {
       await assert.rejects(run("cmd.exe", ["/d", "/c", "demo-tool.cmd", "two words"], { cwd: project, env: commandEnv }),
         { code: 7, stdout: "[two words]\r\n" });
@@ -161,7 +164,7 @@ test("globally installs and upgrades commands without modifying the project", as
   await assert.rejects(stat(join(project, "paper_modules")), { code: "ENOENT" });
 });
 
-test("the installed Paperclip command can update itself twice", async t => {
+test("the installed Paperclip command can update itself with the global directory in use", async t => {
   const temp = await mkdtemp(join(tmpdir(), "paperclip-self-update-"));
   const source = join(temp, "fixture");
   const data = join(temp, "data");
@@ -197,18 +200,50 @@ test("the installed Paperclip command can update itself twice", async t => {
     timeout: 30000,
   };
   const install = ["install", "-g", "paperclip", ...remote];
-  await run(runner ?? cli, runner ? [cli, ...install] : install, options);
-  const installed = (...args) => {
-    if (runner) return run(runner, [join(global, "paper_modules", "paperclip", native), ...args], options);
+  const activeImage = async () => {
+    if (!windows) return global;
+    const active = await readFile(join(global, ".active"), "utf8").catch(error => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
+    return active ? join(home, ".global-generations", active.trim(), "image") : global;
+  };
+  const installed = async (...args) => {
+    if (runner) return run(runner, [join(await activeImage(), "paper_modules", "paperclip", native), ...args], options);
     if (windows) return run("cmd.exe", ["/d", "/c", "paperclip.cmd", ...args], options);
     return run("paperclip", args, options);
   };
-  for (const version of ["0.2.1", "0.2.2"]) {
-    await publishVersion(version);
-    assert.ok((await installed(...install)).stdout.includes("paperclip@" + version));
-    const active = JSON.parse(await readFile(join(global, "paper_modules", "paperclip", "paperclip.json"), "utf8"));
-    assert.equal(active.version, version);
-    await assert.rejects(lstat(join(home, ".global-lock")), { code: "ENOENT" });
-    assert.match((await installed("--help")).stdout, /Package manager for Paper/);
+  if (windows) {
+    const legacy = join(global, "paper_modules", "paperclip", native);
+    await mkdir(join(global, "paper_modules", "paperclip", "bin"), { recursive: true });
+    await mkdir(bin);
+    await copyFile(cli, legacy);
+    await writeFile(join(global, "paperclip.json"), JSON.stringify({
+      manifestVersion: 1, dependencies: { paperclip: "0.2.0" },
+    }));
+    await writeFile(join(bin, "paperclip.cmd"),
+      '@echo off\r\n@setlocal DisableDelayedExpansion\r\n"%~dp0..\\paper_modules\\paperclip\\bin\\paperclip.exe" %*\r\n');
+  } else {
+    await run(cli, install, options);
+  }
+  const hold = windows && !runner ? spawn(process.execPath, ["-e", 'console.log("ready"); setInterval(() => {}, 1000)'],
+    { cwd: global }) : null;
+  try {
+    if (hold) await once(hold.stdout, "data");
+    for (const version of ["0.2.1", "0.2.2", "0.2.3"]) {
+      await publishVersion(version);
+      assert.ok((await installed(...install)).stdout.includes("paperclip@" + version));
+      const active = JSON.parse(await readFile(join(await activeImage(), "paper_modules", "paperclip", "paperclip.json"), "utf8"));
+      assert.equal(active.version, version);
+      await assert.rejects(lstat(join(home, ".global-lock")), { code: "ENOENT" });
+      assert.match((await installed("--help")).stdout, /Package manager for Paper/);
+    }
+    if (windows) assert.equal((await readdir(join(home, ".global-generations"))).length, 2);
+  } finally {
+    if (hold) {
+      const ended = once(hold, "exit");
+      hold.kill();
+      await ended;
+    }
   }
 });

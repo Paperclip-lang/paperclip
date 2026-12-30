@@ -36,6 +36,15 @@ function snapshot(root: string, name: string): string {
 }
 
 export function globalManifest(root: string): string {
+    if (process.platform == "win32") {
+        const active = windowsGeneration(root);
+        if (active == "invalid") return "invalid";
+        if (active.length > 0) {
+            const content = snapshot(path.join(root, ".global-generations", active), "image");
+            if (content.length == 0) return "invalid";
+            return copy content;
+        }
+    }
     const current = snapshot(root, "global");
     if (current.length > 0) return copy current;
     const previous = snapshot(root, ".global-previous");
@@ -43,17 +52,38 @@ export function globalManifest(root: string): string {
     return "{\"manifestVersion\":1,\"dependencies\":{}}";
 }
 
-export function cleanWindowsBackup(): void {
-    const root = globalHome();
-    const current = snapshot(root, "global");
-    const previous = path.join(root, ".global-previous");
-    if (process.platform != "win32" || current.length == 0 || current == "invalid" ||
-        !fs.existsSync(path.join(root, ".global-lock")) || !fs.existsSync(previous)) {
-        die("No Windows global backup to clean.");
+function validGeneration(name: string): bool {
+    if (name.length <= 4 || name.length > 32 || name[0:4] != "set-") return false;
+    for (let i: usize = 4; i < name.length; i++) {
+        const c = name[i];
+        if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57))) return false;
     }
-    const backup = fs.lstatSync(previous);
-    if (!backup.isDirectory() || backup.isSymbolicLink()) die("Invalid global backup directory.");
-    fs.rmSync(previous, { recursive: true, force: true });
+    return true;
+}
+
+function windowsGeneration(root: string): string {
+    const pointer = path.join(root, "global", ".active");
+    if (!fs.existsSync(pointer)) return "";
+    const stats = fs.lstatSync(pointer);
+    if (!stats.isFile() || stats.isSymbolicLink() || stats.size > 34) return "invalid";
+    const name = fs.readFileSync(pointer, "utf8").trim();
+    if (!validGeneration(name)) return "invalid";
+    return copy name;
+}
+
+export function cleanWindowsGeneration(name: string): void {
+    const root = globalHome();
+    const active = windowsGeneration(root);
+    if (process.platform != "win32" || !validGeneration(name) || !validGeneration(active) ||
+        active == name || !fs.existsSync(path.join(root, ".global-lock"))) {
+        die("Invalid inactive Windows global installation.");
+    }
+    const generations = path.join(root, ".global-generations");
+    const generation = path.join(generations, name);
+    if (fs.lstatSync(generations).isSymbolicLink() || fs.lstatSync(generation).isSymbolicLink()) {
+        die("Invalid Windows global installation directory.");
+    }
+    fs.rmSync(generation, { recursive: true, force: true });
 }
 
 function target(value: JsonValue): string {
@@ -119,38 +149,106 @@ export function linkCommands(image: string, name: string, manifest: JsonValue): 
     return "";
 }
 
+function publishWindowsGlobal(root: string, image: string): void {
+    const global = path.join(root, "global");
+    const bin = path.join(global, "bin");
+    const generations = path.join(root, ".global-generations");
+    const prior = windowsGeneration(root);
+    fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(generations, { recursive: true });
+    const generation = fs.mkdtempSync(path.join(generations, "set-"));
+    const installed = path.join(generation, "image");
+    fs.renameSync(image, installed);
+    const commands = fs.readdirSync(path.join(installed, "bin"));
+    // Keep this shim shorter than the former launcher. A cmd process returning
+    // from a legacy launcher resumes reading it at its original byte offset.
+    const shim = "@setlocal DisableDelayedExpansion\r\n@set \"_PC=%~n0\"\r\n@\"%~dp0..\\.run.cmd\" %*\r\n";
+    const dispatch = "@echo off\r\n" +
+        "set \"PAPERCLIP_ACTIVE_GENERATION=\"\r\n" +
+        "set /p \"PAPERCLIP_ACTIVE_GENERATION=\" < \"%~dp0.active\"\r\n" +
+        "if not defined PAPERCLIP_ACTIVE_GENERATION exit /b 1\r\n" +
+        "if not exist \"%~dp0..\\.global-generations\\%PAPERCLIP_ACTIVE_GENERATION%\\image\\bin\\%_PC%.cmd\" exit /b 1\r\n" +
+        "\"%~dp0..\\.global-generations\\%PAPERCLIP_ACTIVE_GENERATION%\\image\\bin\\%_PC%.cmd\" %*\r\n";
+    const dispatcher = path.join(global, ".run.cmd");
+    if (!fs.existsSync(dispatcher)) fs.writeFileSync(dispatcher, dispatch, { flag: "wx" });
+    const pointer = path.join(generation, "active");
+    fs.writeFileSync(pointer, path.basename(generation) + "\r\n", { flag: "wx" });
+    fs.renameSync(pointer, path.join(global, ".active"));
+    for (let i: usize = 0; i < commands.length; i++) {
+        const file = path.join(bin, commands[i]);
+        if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") != shim) {
+            const pending = path.join(generation, commands[i]);
+            fs.writeFileSync(pending, shim, { flag: "wx" });
+            fs.renameSync(pending, file);
+        }
+    }
+    let old = copy bin;
+    if (prior.length > 0) old = path.join(generations, prior, "image", "bin");
+    const previousCommands = fs.readdirSync(old);
+    for (let i: usize = 0; i < previousCommands.length; i++) {
+        const name = copy previousCommands[i];
+        if (path.extname(name) != ".cmd" || !validCommand(path.basename(name, ".cmd"))) continue;
+        if (!fs.existsSync(path.join(installed, "bin", name))) {
+            const file = path.join(bin, name);
+            if (fs.existsSync(file)) {
+                const text = fs.readFileSync(file, "utf8");
+                const prefix = "@echo off\r\n@setlocal DisableDelayedExpansion\r\n\"%~dp0..\\paper_modules\\";
+                if (text == shim || (prior.length == 0 && text.length > prefix.length && text[0:prefix.length] == prefix)) {
+                    fs.unlinkSync(file);
+                }
+            }
+        }
+    }
+    const names = fs.readdirSync(generations);
+    const active = path.basename(generation);
+    for (let i: usize = 0; i < names.length; i++) {
+        const name = copy names[i];
+        if (name == active || name == prior || !validGeneration(name)) continue;
+        // A running Windows command may still hold its older executable open.
+        const result = child_process.spawnSync(process.argv[0], ["--paperclip-clean-windows-generation", copy name]);
+    }
+}
+
+export function publishWindowsImage(image: string): void {
+    const root = fs.realpathSync(globalHome());
+    const work = path.dirname(image);
+    const name = path.basename(work);
+    const prefix = ".paperclip-install-";
+    if (process.platform != "win32" || path.dirname(work) != root || path.basename(image) != "image" ||
+        name.length <= prefix.length || name[0:prefix.length] != prefix ||
+        !fs.existsSync(path.join(root, ".global-lock"))) {
+        die("Invalid staged Windows global installation.");
+    }
+    publishWindowsGlobal(root, image);
+}
+
 export function publishGlobal(root: string, image: string, expected: string): string {
     const lock = path.join(root, ".global-lock");
     if (fs.existsSync(lock)) return "Global install is locked: " + lock;
     fs.writeFileSync(lock, "", { flag: "wx" });
-    const current = snapshot(root, "global");
     const windows = process.platform == "win32";
-    if (current == "invalid" || globalManifest(root) != expected ||
+    if (globalManifest(root) != expected ||
         (!windows && snapshot(root, ".global-previous") == "invalid")) {
         fs.unlinkSync(lock);
         return "Global installation changed or is invalid. Check " + root + " and retry.";
     }
+    if (windows) {
+        const result = child_process.spawnSync(process.argv[0], ["--paperclip-publish-windows", copy image]);
+        fs.unlinkSync(lock);
+        if (result.status != 0) return "Cannot publish global commands on Windows: " + result.error + result.stderr;
+        return "";
+    }
+    const current = snapshot(root, "global");
     const previous = path.join(root, ".global-previous");
     const destination = path.join(root, "global");
     if (current.length > 0) {
         if (fs.existsSync(previous)) {
-            if (windows) {
-                // A previous executable can still be open. A child makes cleanup failure recoverable.
-                const result = child_process.spawnSync(process.argv[0], ["--paperclip-clean-windows-backup"]);
-                if (result.status != 0) {
-                    fs.unlinkSync(lock);
-                    return "Cannot remove the Windows global backup. Close commands from the previous installation and retry. " +
-                        result.error + result.stderr;
-                }
-            } else {
-                fs.rmSync(previous, { recursive: true, force: true });
-            }
+            fs.rmSync(previous, { recursive: true, force: true });
         }
         fs.renameSync(destination, previous);
     }
     fs.renameSync(image, destination);
-    // Windows keeps the previous snapshot until the next install so self-updates can finish.
-    if (!windows && fs.existsSync(previous)) fs.rmSync(previous, { recursive: true, force: true });
+    if (fs.existsSync(previous)) fs.rmSync(previous, { recursive: true, force: true });
     fs.unlinkSync(lock);
     return "";
 }
