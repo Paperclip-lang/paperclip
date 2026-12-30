@@ -37,10 +37,10 @@ Packages are staged before replacing `paper_modules/`. This first version uses a
 
 ### Importing a package
 
-The manifest name is `@network/fetch`. Current Paper imports use relative paths into the installed directory.
+After `paperclip install`, Paper builds with [package resolution](https://github.com/nedobylskiy/paper-compiler/commit/74d37a4ee2633c76bc5aa522bcf6cb52de6b3034) resolve `@network/fetch` through `paper_modules/` and the package manifest.
 
 ```typescript
-import { fetch } from "./paper_modules/@network/fetch/src/fetch";
+import { fetch } from "@network/fetch";
 
 function main(): void {
     const response = fetch("https://example.org");
@@ -48,7 +48,7 @@ function main(): void {
 }
 ```
 
-The async entry in the Fetch package requires a Paper compiler with async HTTP. The synchronous example works on Paper 0.1.0.
+Use `@network/fetch/async` for the async entry. On the Paper `v0.1.0` release, use `./paper_modules/@network/fetch/src/fetch` for the synchronous API.
 
 ## Build and test
 
