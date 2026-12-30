@@ -4,10 +4,10 @@ Paperclip installs Paper packages from a [Paperclip registry](https://github.com
 
 ## Usage
 
-Set `PAPERCLIP_REGISTRY` or pass `--registry URL`. The default registry is `http://127.0.0.1:4873`.
+Set `PAPERCLIP_REGISTRY` or pass `--registry URL`. The default registry is `https://registry.paperlang.org`.
 
 ```sh
-paperclip add @network/fetch --registry https://packages.example.org
+paperclip add @network/fetch
 paperclip install
 paperclip install @network/fetch@0.2.0
 ```

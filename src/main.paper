@@ -236,7 +236,7 @@ function main(): void {
     const command = copy argv[1];
     if (command != "install" && command != "add") die("Unknown command: " + command);
     let registry = process.env.PAPERCLIP_REGISTRY;
-    if (registry.length == 0) registry = "http://127.0.0.1:4873";
+    if (registry.length == 0) registry = "https://registry.paperlang.org";
     const adds: PackageSpec[] = [];
     let i: usize = 2;
     while (i < argv.length) {
