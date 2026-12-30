@@ -1,0 +1,51 @@
+import { JSON, JsonValue } from "std:json";
+
+// Scan object keys in the std:json serialization. JSON handles escaping and parsing.
+export function keys(value: JsonValue): string[] {
+    const output: string[] = [];
+    if (JSON.kind(value) != JSON.Object) return move output;
+    const text = JSON.stringify(value);
+    let depth: i32 = 0;
+    let i: usize = 0;
+    while (i < text.length) {
+        const byte = text[i];
+        if (byte == 34) {
+            const start = i;
+            i++;
+            while (text[i] != 34) {
+                if (text[i] == 92) i++;
+                i++;
+            }
+            i++;
+            if (depth == 1 && text[i] == 58) {
+                const key = JSON.parse(text[start:i]);
+                output.push(JSON.asString(key.value));
+            }
+        } else {
+            if (byte == 123 || byte == 91) depth++;
+            if (byte == 125 || byte == 93) depth--;
+            i++;
+        }
+    }
+    return move output;
+}
+
+export function setDependency(manifest: JsonValue, name: string, version: string): string {
+    const deps = JSON.get(manifest, "dependencies");
+    const depKeys = keys(deps);
+    let next = "{";
+    for (let i: usize = 0; i < depKeys.length; i++) {
+        const key = copy depKeys[i];
+        if (key != name) next = next + JSON.stringify(key) + ":" + JSON.stringify(JSON.get(deps, key)) + ",";
+    }
+    next = next + JSON.stringify(name) + ":" + JSON.stringify(version) + "}";
+    const all = keys(manifest);
+    let text = "{\n";
+    for (let i: usize = 0; i < all.length; i++) {
+        const key = copy all[i];
+        if (key != "dependencies") {
+            text = text + "  " + JSON.stringify(key) + ": " + JSON.stringify(JSON.get(manifest, key)) + ",\n";
+        }
+    }
+    return text + "  \"dependencies\": " + next + "\n}\n";
+}

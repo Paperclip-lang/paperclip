@@ -1,0 +1,120 @@
+import { bytes, ByteBuffer } from "std:bytes";
+import { fs } from "std:fs";
+import { io } from "std:io";
+import { path } from "std:path";
+
+function zeros(buffer: ByteBuffer): bool {
+    for (let i: usize = 0; i < buffer.length; i++) {
+        if (buffer[i] != 0) return false;
+    }
+    return true;
+}
+
+function readOctal(buffer: ByteBuffer, start: usize, end: usize): i64 {
+    let value: i64 = 0;
+    let i = start;
+    while (i < end && buffer[i] == 32) i++;
+    if (i == end || buffer[i] < 48 || buffer[i] > 55) return -1;
+    while (i < end && buffer[i] >= 48 && buffer[i] <= 55) {
+        value = value * 8 + (buffer[i] as i64) - 48;
+        i++;
+    }
+    while (i < end) {
+        if (buffer[i] != 0 && buffer[i] != 32) return -1;
+        i++;
+    }
+    return value;
+}
+
+function checksum(buffer: ByteBuffer): i64 {
+    let total: i64 = 0;
+    for (let i: usize = 0; i < 512; i++) {
+        if (i >= 148 && i < 156) total += 32;
+        else total += buffer[i] as i64;
+    }
+    return total;
+}
+
+function lower(segment: string): string {
+    const data = bytes.fromString(segment);
+    for (let i: usize = 0; i < data.length; i++) {
+        if (data[i] >= 65 && data[i] <= 90) data[i] = data[i] + 32;
+    }
+    return bytes.toString(data);
+}
+
+export function portableSegment(segment: string): bool {
+    if (segment.length == 0 || segment[segment.length - 1] == 46) return false;
+    for (let i: usize = 0; i < segment.length; i++) {
+        const c = segment[i];
+        if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
+              c == 95 || c == 45 || c == 46)) return false;
+    }
+    const parts = lower(segment).split(".");
+    const base = parts[0];
+    if (base == "con" || base == "prn" || base == "aux" || base == "nul") return false;
+    if (base.length == 4 && base[3] >= 48 && base[3] <= 57 &&
+        (base[0:3] == "com" || base[0:3] == "lpt")) return false;
+    return true;
+}
+
+function safePath(name: string): bool {
+    const parts = name.split("/");
+    for (let i: usize = 0; i < parts.length; i++) {
+        if (!portableSegment(parts[i])) return false;
+    }
+    return true;
+}
+
+// The destination must be a new directory owned by the installer.
+export function extract(archive: string, destination: string): string {
+    const input = io.openRead(archive);
+    const seen: string[] = [];
+    let complete = false;
+    while (!complete) {
+        const entry = input.read(512);
+        if (entry.length != 512) return "truncated TAR header";
+        if (zeros(entry)) {
+            const next = input.read(512);
+            if (next.length != 512 || !zeros(next) || input.read(1).length != 0) return "invalid TAR end";
+            complete = true;
+        } else {
+            if (bytes.toString(bytes.slice(entry, 257, 263)) != "ustar\0" ||
+                readOctal(entry, 148, 156) != checksum(entry) ||
+                (entry[156] != 48 && entry[156] != 0) ||
+                !zeros(bytes.slice(entry, 345, 500))) return "unsupported or invalid TAR header";
+            let end: usize = 0;
+            while (end < 100 && entry[end] != 0) end++;
+            const name = bytes.toString(bytes.slice(entry, 0, end));
+            if (!safePath(name)) return "unsafe TAR path: " + name;
+            const key = lower(name);
+            for (let i: usize = 0; i < seen.length; i++) {
+                if (seen[i] == key) return "duplicate TAR path: " + name;
+            }
+            if (seen.length >= 4096) return "TAR contains more than 4096 files";
+            seen.push(copy key);
+            const size = readOctal(entry, 124, 136);
+            if (size < 0 || size > 67108864) return "invalid TAR file size";
+            const target = path.join(destination, name);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            if (fs.existsSync(target)) return "duplicate TAR path: " + name;
+            const output = io.openWrite(target);
+            let remaining = size as usize;
+            while (remaining > 0) {
+                let limit: usize = 65536;
+                if (remaining < limit) limit = remaining;
+                const chunk = input.read(limit);
+                if (chunk.length == 0) return "truncated TAR file: " + name;
+                output.write(chunk);
+                remaining -= chunk.length;
+            }
+            output.end();
+            const padding = (512 - (size as usize) % 512) % 512;
+            if (padding != 0) {
+                const pad = input.read(padding);
+                if (pad.length != padding || !zeros(pad)) return "invalid TAR padding";
+            }
+        }
+    }
+    return "";
+}

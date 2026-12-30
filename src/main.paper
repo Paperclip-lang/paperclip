@@ -1,0 +1,288 @@
+import { fs } from "std:fs";
+import { http } from "std:http";
+import { io } from "std:io";
+import { JSON, JsonValue } from "std:json";
+import { path } from "std:path";
+import { process } from "std:process";
+import { console } from "std:console";
+import { extract, portableSegment } from "./vendor/ustar";
+import { keys, setDependency } from "./manifest";
+
+class PackageSpec {
+    name: string;
+    range: string;
+    constructor(name: string, range: string) {
+        this.name = copy name;
+        this.range = copy range;
+    }
+}
+
+class Package {
+    name: string;
+    version: string;
+    manifest: JsonValue;
+    constructor(name: string, version: string, manifest: JsonValue) {
+        this.name = copy name;
+        this.version = copy version;
+        this.manifest = copy manifest;
+    }
+}
+
+class Install {
+    registry: string;
+    work: string;
+    packages: Package[];
+    constructor(registry: string) {
+        this.registry = copy registry;
+        this.work = fs.mkdtempSync(".paperclip-install-");
+        this.packages = [];
+    }
+}
+
+function die(message: string): void {
+    console.error(message);
+    process.exit(1);
+}
+
+function abortInstall(state: Install, message: string): void {
+    fs.rmSync(state.work, { recursive: true, force: true });
+    die(message);
+}
+
+function namePart(part: string): bool {
+    if (!portableSegment(part)) return false;
+    for (let i: usize = 0; i < part.length; i++) {
+        const c = part[i];
+        if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) continue;
+        if (i == 0 || (c != 95 && c != 45)) return false;
+    }
+    return true;
+}
+
+function validName(name: string): bool {
+    if (name.length == 0 || name.length > 120) return false;
+    if (name[0] != 64) return namePart(name);
+    const parts = name[1:name.length].split("/");
+    return parts.length == 2 && namePart(parts[0]) && namePart(parts[1]);
+}
+
+function spec(text: string): PackageSpec {
+    let split = text.length;
+    for (let i: usize = 1; i < text.length; i++) {
+        if (text[i] == 64 && split == text.length) split = i;
+    }
+    const name = text[0:split];
+    if (!validName(name)) die("Invalid package name: " + name);
+    if (split == text.length) return new PackageSpec(name, "latest");
+    const range = text[split + 1:text.length];
+    if (range.length == 0) die("Empty version range: " + text);
+    return new PackageSpec(name, range);
+}
+
+function query(text: string): string {
+    const hex = "0123456789ABCDEF";
+    let result = "";
+    for (let i: usize = 0; i < text.length; i++) {
+        const value = text[i] as usize;
+        const high = value / 16;
+        const low = value % 16;
+        result = result + "%" + hex[high:high + 1] + hex[low:low + 1];
+    }
+    return move result;
+}
+
+function memberText(object: JsonValue, key: string): string {
+    const value = JSON.get(object, key);
+    if (JSON.kind(value) != JSON.String) return "";
+    return JSON.asString(value);
+}
+
+function lookup(state: Install, name: string): i32 {
+    for (let i: usize = 0; i < state.packages.length; i++) {
+        if (state.packages[i].name == name) return i as i32;
+    }
+    return -1;
+}
+
+function resolvePackage(state: Install, name: string, range: string, optional: bool): JsonValue {
+    if (!validName(name) || range.length == 0 || range.length > 200) abortInstall(state, "Invalid dependency: " + name);
+    let url = state.registry + "/v1/packages?name=" + query(name) + "&version=" + query(range);
+    const existing = lookup(state, name);
+    if (existing >= 0) url = url + "&preferred=" + query(state.packages[existing].version);
+    const response = http.get(url);
+    if (optional && response.status == 404) {
+        const empty = JSON.parse("null");
+        return copy empty.value;
+    }
+    if (response.status != 200) {
+        abortInstall(state, "Cannot resolve " + name + "@" + range + " (HTTP " +
+                     JSON.stringify(response.status) + "): " + response.error + response.body);
+    }
+    const parsed = JSON.parse(response.body);
+    if (!parsed.ok || JSON.kind(parsed.value) != JSON.Object || memberText(parsed.value, "name") != name) {
+        abortInstall(state, "Invalid registry metadata for " + name);
+    }
+    return copy parsed.value;
+}
+
+function unpack(state: Install, name: string, version: string, metadata: JsonValue): JsonValue {
+    const response = http.getStream(state.registry + "/v1/download?name=" + query(name) + "&version=" + query(version));
+    if (response.status != 200) abortInstall(state, "Download failed for " + name + "@" + version + ": " + response.error);
+    const archive = path.join(state.work, "download.tar");
+    const file = io.openWrite(archive);
+    // The registry supplies a Content-Length. Cap disk use even for a nonconforming response.
+    const size = JSON.get(metadata, "archiveSize");
+    if (JSON.kind(size) != JSON.Number) {
+        file.end();
+        abortInstall(state, "Registry metadata has no archive size: " + name);
+    }
+    const expected = JSON.numberText(size);
+    let total: u64 = 0;
+    let more = true;
+    while (more) {
+        const chunk = response.body.read(65536);
+        if (chunk.length == 0) more = false;
+        else {
+            total += chunk.length as u64;
+            if (total > 67108864) {
+                file.end();
+                abortInstall(state, "Package exceeds 64 MiB: " + name);
+            }
+            file.write(chunk);
+        }
+    }
+    file.end();
+    if (JSON.stringify(total) != expected) abortInstall(state, "Archive size mismatch for " + name);
+    const target = path.join(state.work, "modules", name);
+    fs.mkdirSync(target, { recursive: true });
+    const error = extract(archive, target);
+    if (error.length != 0) abortInstall(state, error);
+    fs.unlinkSync(archive);
+    const manifestPath = path.join(target, "paperclip.json");
+    if (!fs.existsSync(manifestPath)) abortInstall(state, "Archive is missing paperclip.json: " + name);
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    if (!parsed.ok || memberText(parsed.value, "name") != name || memberText(parsed.value, "version") != version ||
+        JSON.stringify(parsed.value) != JSON.stringify(JSON.get(metadata, "manifest"))) {
+        abortInstall(state, "Archive manifest differs from registry metadata: " + name);
+    }
+    return copy parsed.value;
+}
+
+function installOne(state: Install, name: string, range: string, optional: bool): void {
+    const metadata = resolvePackage(state, name, range, optional);
+    if (JSON.kind(metadata) == JSON.Null) return;
+    const version = memberText(metadata, "version");
+    if (!portableSegment(version)) abortInstall(state, "Invalid version for " + name);
+    const installed = lookup(state, name);
+    if (installed >= 0) {
+        if (state.packages[installed].version != version) abortInstall(state, "Conflicting versions of " + name);
+        return;
+    }
+    if (state.packages.length >= 256) abortInstall(state, "Dependency graph exceeds 256 packages");
+    const manifest = unpack(state, name, version, metadata);
+    state.packages.push(new Package(name, version, manifest));
+    installGroup(state, manifest, "dependencies", false);
+    installGroup(state, manifest, "optionalDependencies", true);
+    print(name + "@" + version);
+}
+
+function installGroup(state: Install, manifest: JsonValue, group: string, optional: bool): void {
+    const dependencies = JSON.get(manifest, group);
+    if (JSON.kind(dependencies) == JSON.Null) return;
+    if (JSON.kind(dependencies) != JSON.Object) abortInstall(state, group + " must be an object");
+    const names = keys(dependencies);
+    for (let i: usize = 0; i < names.length; i++) {
+        const name = copy names[i];
+        const range = memberText(dependencies, name);
+        installOne(state, name, range, optional);
+    }
+}
+
+function validatePeers(state: Install): void {
+    for (let i: usize = 0; i < state.packages.length; i++) {
+        const peers = copy JSON.get(state.packages[i].manifest, "peerDependencies");
+        const names = keys(peers);
+        for (let j: usize = 0; j < names.length; j++) {
+            const name = copy names[j];
+            const index = lookup(state, name);
+            if (index < 0) abortInstall(state, "Missing peer dependency: " + name);
+            const range = memberText(peers, name);
+            const compatible = resolvePackage(state, name, range, false);
+            if (memberText(compatible, "version") != state.packages[index].version) {
+                abortInstall(state, "Incompatible peer dependency: " + name + "@" + range);
+            }
+        }
+    }
+}
+
+function publishInstall(state: Install): void {
+    const target = "paper_modules";
+    const old = path.join(state.work, "previous");
+    if (fs.existsSync(target)) {
+        const prior = fs.lstatSync(target);
+        if (!prior.isDirectory() || prior.isSymbolicLink()) abortInstall(state, "paper_modules must be a real directory");
+        fs.renameSync(target, old);
+    }
+    fs.renameSync(path.join(state.work, "modules"), target);
+}
+
+function main(): void {
+    const argv = process.argv;
+    if (argv.length == 1 || argv[1] == "--help" || argv[1] == "help") {
+        print("paperclip install [package[@version] ...] [--registry URL]");
+        print("paperclip add package[@version] ... [--registry URL]");
+        return;
+    }
+    const command = copy argv[1];
+    if (command != "install" && command != "add") die("Unknown command: " + command);
+    let registry = process.env.PAPERCLIP_REGISTRY;
+    if (registry.length == 0) registry = "http://127.0.0.1:4873";
+    const adds: PackageSpec[] = [];
+    let i: usize = 2;
+    while (i < argv.length) {
+        if (argv[i] == "--registry") {
+            i++;
+            if (i == argv.length) die("Missing registry URL");
+            registry = copy argv[i];
+        } else adds.push(spec(argv[i]));
+        i++;
+    }
+    while (registry.length > 0 && registry[registry.length - 1] == 47) registry = registry[0:registry.length - 1];
+    if (registry.length == 0) die("Missing registry URL");
+    if (command == "add" && adds.length == 0) die("Specify a package to add");
+    const file = "paperclip.json";
+    let content = "{\"manifestVersion\":1,\"dependencies\":{}}";
+    if (fs.existsSync(file)) content = fs.readFileSync(file, "utf8");
+    else if (adds.length == 0) die("No paperclip.json in the current directory");
+
+    const initial = JSON.parse(content);
+    if (!initial.ok || JSON.kind(initial.value) != JSON.Object) die("Expected a Paperclip v1 manifest");
+    const format = JSON.get(initial.value, "manifestVersion");
+    if (JSON.kind(format) != JSON.Number || JSON.numberText(format) != "1") {
+        die("Expected a Paperclip v1 manifest");
+    }
+    const state = new Install(registry);
+    fs.mkdirSync(path.join(state.work, "modules"));
+    for (let j: usize = 0; j < adds.length; j++) {
+        const name = copy adds[j].name;
+        let range = copy adds[j].range;
+        if (range == "latest") {
+            const metadata = resolvePackage(state, name, range, false);
+            range = memberText(metadata, "version");
+        }
+        const parsed = JSON.parse(content);
+        content = setDependency(parsed.value, name, range);
+    }
+    const parsed = JSON.parse(content);
+    installGroup(state, parsed.value, "dependencies", false);
+    installGroup(state, parsed.value, "devDependencies", false);
+    installGroup(state, parsed.value, "optionalDependencies", true);
+    validatePeers(state);
+    publishInstall(state);
+    if (adds.length != 0) {
+        const pending = path.join(state.work, "paperclip.json");
+        fs.writeFileSync(pending, content, "utf8");
+        fs.renameSync(pending, file);
+    }
+    fs.rmSync(state.work, { recursive: true, force: true });
+}

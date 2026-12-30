@@ -1,0 +1,151 @@
+name: Build Paperclip
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            compiler: paper-linux-x64.tar.gz
+            sha256: b7ac05423d42cea7a054f94673f9a4d12c853feb1a72a6726fa0d710888c1099
+            executable: paperclip
+            archive: paperclip-linux-x64.tar.gz
+          - platform: windows-x64
+            compiler: paper-windows-x64.zip
+            sha256: 30bd889ac9eb19c6fe41008b94e9c065ac7fdce599234eb131808a80d8652196
+            executable: paperclip.exe
+            archive: paperclip-windows-x64.zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: paperclip
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Paperclip-lang/paperclip-registry
+          ref: 12bb0e180271617ca9cb8f1ae1a403c26ad45db5
+          path: paperclip-registry
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Paperclip-lang/network-fetch
+          ref: 2ca2c1c4afc846b8e7bba88f128eacf1d9d05d54
+          path: network-fetch
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Linux toolchain
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 libssl-dev pkg-config
+          echo "PAPER_CLANG=/usr/bin/clang-18" >> "$GITHUB_ENV"
+
+      - name: Install Windows toolchain
+        if: matrix.platform == 'windows-x64'
+        env:
+          LLVM_MINGW_VERSION: '20261215'
+          LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine wine64 zip unzip
+          archive="llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$archive"
+          echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          toolchain="$RUNNER_TEMP/llvm-mingw"
+          mkdir "$toolchain"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$toolchain" --strip-components=1
+          {
+            echo "PAPER_CLANG=$toolchain/bin/x86_64-w64-mingw32-clang"
+            echo "PAPER_WINDOWS_RUNNER=/usr/bin/wine"
+            echo "PAPERCLIP_TEST_RUNNER=/usr/bin/wine"
+            echo "WINEARCH=win64"
+            echo "WINEPREFIX=$RUNNER_TEMP/paper-wine"
+            echo "WINEDEBUG=-all"
+            echo "WINEDLLOVERRIDES=winemenubuilder.exe=d;mscoree,mshtml="
+          } >> "$GITHUB_ENV"
+
+      - name: Install released Paper compiler
+        env:
+          TOOL_ARCHIVE: ${{ matrix.compiler }}
+          TOOL_SHA256: ${{ matrix.sha256 }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$TOOL_ARCHIVE" \
+            "https://github.com/nedobylskiy/paper-compiler/releases/download/v0.1.0/$TOOL_ARCHIVE"
+          echo "$TOOL_SHA256  $RUNNER_TEMP/$TOOL_ARCHIVE" | sha256sum --check
+          if [[ "$PLATFORM" == windows-x64 ]]; then
+            unzip -q "$RUNNER_TEMP/$TOOL_ARCHIVE" -d "$RUNNER_TEMP"
+          else
+            tar -xzf "$RUNNER_TEMP/$TOOL_ARCHIVE" -C "$RUNNER_TEMP"
+          fi
+          echo "PAPER_CLI=$RUNNER_TEMP/paper-$PLATFORM/bin/paper.mjs" >> "$GITHUB_ENV"
+
+      - name: Install registry test dependencies
+        working-directory: paperclip-registry
+        run: npm ci
+
+      - name: Build and verify Paperclip
+        working-directory: paperclip
+        env:
+          EXECUTABLE: ${{ matrix.executable }}
+          ARCHIVE: ${{ matrix.archive }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          node "$PAPER_CLI" build src/main.paper -O2 -o "build/$EXECUTABLE"
+          PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/install.test.mjs
+          if [[ "$PLATFORM" == windows-x64 ]]; then
+            zip -qj "build/$ARCHIVE" "build/$EXECUTABLE" README.md
+          else
+            tar -czf "build/$ARCHIVE" -C build "$EXECUTABLE" -C .. README.md
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paperclip-${{ matrix.platform }}
+          path: paperclip/build/${{ matrix.archive }}
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: paperclip-*
+          path: release
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          assets=(release/paperclip-linux-x64.tar.gz release/paperclip-windows-x64.zip)
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --generate-notes
+          fi
