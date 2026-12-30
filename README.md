@@ -107,3 +107,7 @@ node --test tests/*.test.mjs
 The test seeds a local registry, installs `@network/fetch`, resolves a transitive dependency graph and compiles and runs a Paper program that imports the installed package by name. The registry and Fetch source checkouts can be overridden with `PAPERCLIP_REGISTRY_SOURCE` and `PAPERCLIP_FETCH_SOURCE`. On Windows set `PAPERCLIP_EXE` to the built EXE. For cross-build tests, also set `PAPERCLIP_TEST_RUNNER` to the Wine launcher.
 
 GitHub Actions build and test Linux and Windows x64 binaries. CI uses a loopback server implementing the registry protocol. Run with `PAPERCLIP_TEST_FIXTURE=1` and GNU tar to use that fixture locally. A push of a `v*` tag adds both executable archives to [GitHub Releases](https://github.com/Paperclip-lang/paperclip/releases). Linux builds require a glibc-based distribution. Windows uses the system UCRT.
+
+## License
+
+Paperclip is licensed under the [Apache License 2.0](LICENSE). The binary archives include the applicable OpenSSL licensing notices.

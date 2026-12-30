@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "name": "paperclip",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "main": "./src/main.paper",
   "dependencies": {
     "@utils/cli": "0.2.0"

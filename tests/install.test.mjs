@@ -185,6 +185,10 @@ test("the installed Paperclip command can update itself with the global director
   await chmod(join(source, native), 0o755);
   await writeFile(join(source, other), "Unused target for this test platform.\n");
   await writeFile(join(source, "README.md"), "# Paperclip\n");
+  await copyFile(new URL("../LICENSE", import.meta.url), join(source, "LICENSE"));
+  for (const notice of ["OPENSSL-LICENSE-LINUX.txt", "OPENSSL-LICENSE-WINDOWS.txt"]) {
+    await writeFile(join(source, notice), "OpenSSL license notice fixture.\n");
+  }
   const publishVersion = async version => {
     await writeFile(join(source, "paperclip.json"), JSON.stringify({ ...manifest, version }));
     await publish(source, data);

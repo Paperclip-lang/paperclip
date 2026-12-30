@@ -116,9 +116,11 @@ jobs:
           node "$PAPER_CLI" build src/main.paper -O2 -o "build/$EXECUTABLE"
           PAPERCLIP_TEST_FIXTURE=1 PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/*.test.mjs
           if [[ "$PLATFORM" == windows-x64 ]]; then
-            zip -qj "build/$ARCHIVE" "build/$EXECUTABLE" README.md
+            cp "$RUNNER_TEMP/paper-windows-x64/build/openssl/windows/LICENSE.txt" build/OPENSSL-LICENSE-WINDOWS.txt
+            zip -qj "build/$ARCHIVE" "build/$EXECUTABLE" build/OPENSSL-LICENSE-WINDOWS.txt README.md LICENSE
           else
-            tar -czf "build/$ARCHIVE" -C build "$EXECUTABLE" -C .. README.md
+            cp /usr/share/doc/libssl-dev/copyright build/OPENSSL-LICENSE-LINUX.txt
+            tar -czf "build/$ARCHIVE" -C build "$EXECUTABLE" OPENSSL-LICENSE-LINUX.txt -C .. README.md LICENSE
           fi
 
       - uses: actions/upload-artifact@v4
@@ -149,7 +151,9 @@ jobs:
           mkdir -p package/bin
           tar -xzf release/paperclip-linux-x64.tar.gz -C package/bin paperclip
           unzip -qj release/paperclip-windows-x64.zip paperclip.exe -d package/bin
-          cp README.md package/README.md
+          tar -xzf release/paperclip-linux-x64.tar.gz -C package OPENSSL-LICENSE-LINUX.txt
+          unzip -qj release/paperclip-windows-x64.zip OPENSSL-LICENSE-WINDOWS.txt -d package
+          cp README.md LICENSE package/
           node --input-type=module <<'JS'
           import { readFileSync, statSync, writeFileSync } from 'node:fs';
 
@@ -160,7 +164,7 @@ jobs:
           }
           writeFileSync('package/paperclip.json', JSON.stringify(manifest, null, 2) + '\n');
           JS
-          (cd package && zip -q -r ../paperclip-package.zip paperclip.json README.md bin)
+          (cd package && zip -q -r ../paperclip-package.zip paperclip.json README.md LICENSE OPENSSL-LICENSE-*.txt bin)
       - uses: actions/upload-artifact@v4
         with:
           name: paperclip-registry-package

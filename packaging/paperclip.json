@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "name": "paperclip",
   "version": "0.2.0",
+  "license": "Apache-2.0",
   "description": "Native package manager for the Paper programming language.",
   "repository": "https://github.com/Paperclip-lang/paperclip",
   "homepage": "https://clip.paperlang.org",
@@ -11,5 +12,5 @@
       "win32": "./bin/paperclip.exe"
     }
   },
-  "files": ["bin/paperclip", "bin/paperclip.exe", "README.md"]
+  "files": ["bin/paperclip", "bin/paperclip.exe", "README.md", "LICENSE", "OPENSSL-LICENSE-LINUX.txt", "OPENSSL-LICENSE-WINDOWS.txt"]
 }
