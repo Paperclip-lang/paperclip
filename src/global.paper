@@ -31,7 +31,11 @@ function snapshot(root: string, name: string): string {
     if (!file.isFile() || file.isSymbolicLink()) return "invalid";
     const content = fs.readFileSync(manifest, "utf8");
     const parsed = JSON.parse(content);
-    if (!parsed.ok || !isManifest(parsed.value)) return "invalid";
+    try {
+        if (!parsed.ok || !isManifest(parsed.value)) return "invalid";
+    } catch (error) {
+        return "invalid";
+    }
     return copy content;
 }
 
@@ -86,7 +90,7 @@ export function cleanWindowsGeneration(name: string): void {
     fs.rmSync(generation, { recursive: true, force: true });
 }
 
-function target(value: JsonValue): string {
+function target(value: JsonValue): string throws Exception {
     if (JSON.kind(value) != JSON.String) return "";
     const entry = JSON.asString(value);
     if (entry.length <= 2 || entry.length > 102 || entry[0:2] != "./") return "";
@@ -95,7 +99,7 @@ function target(value: JsonValue): string {
     return copy relative;
 }
 
-export function linkCommands(image: string, name: string, manifest: JsonValue): string {
+export function linkCommands(image: string, name: string, manifest: JsonValue): string throws Exception {
     const bins = JSON.get(manifest, "bin");
     if (JSON.kind(bins) == JSON.Null) return "";
     const single = JSON.kind(bins) == JSON.String;

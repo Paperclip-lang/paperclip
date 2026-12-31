@@ -79,7 +79,7 @@ jobs:
             echo "WINEDLLOVERRIDES=winemenubuilder.exe=d;mscoree,mshtml="
           } >> "$GITHUB_ENV"
 
-      - name: Install released Paper compiler
+      - name: Install Paper for compatibility tests
         env:
           TOOL_ARCHIVE: ${{ matrix.compiler }}
           TOOL_SHA256: ${{ matrix.sha256 }}
@@ -94,6 +94,22 @@ jobs:
             tar -xzf "$RUNNER_TEMP/$TOOL_ARCHIVE" -C "$RUNNER_TEMP"
           fi
           echo "PAPER_CLI=$RUNNER_TEMP/paper-$PLATFORM/bin/paper.mjs" >> "$GITHUB_ENV"
+
+      - name: Install Paper compiler for the CLI build
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PAPER_BUILD_SHA256: c595377283c62e63d4b44fb6364ab0455622850796a47410e7b8292b0790a767
+        run: |
+          archive="$RUNNER_TEMP/paper-v0.8.0-linux-x64.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/Paperclip-lang/paper-compiler/releases/download/v0.8.0/paper-linux-x64.tar.gz
+          echo "$PAPER_BUILD_SHA256  $archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/paper-build"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/paper-build"
+          echo "PAPER_BUILD=$RUNNER_TEMP/paper-build/paper-linux-x64/bin/paper" >> "$GITHUB_ENV"
+          if [[ "$PLATFORM" == windows-x64 ]]; then
+            echo "PAPER_OPENSSL_ROOT=$RUNNER_TEMP/paper-windows-x64/build/openssl/windows" >> "$GITHUB_ENV"
+          fi
 
       - name: Install Paperclip dependencies
         working-directory: paperclip
@@ -113,7 +129,7 @@ jobs:
           ARCHIVE: ${{ matrix.archive }}
           PLATFORM: ${{ matrix.platform }}
         run: |
-          node "$PAPER_CLI" build src/main.paper -O2 -o "build/$EXECUTABLE"
+          "$PAPER_BUILD" build src/main.paper -O2 -o "build/$EXECUTABLE"
           PAPERCLIP_TEST_FIXTURE=1 PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/*.test.mjs
           if [[ "$PLATFORM" == windows-x64 ]]; then
             cp "$RUNNER_TEMP/paper-windows-x64/build/openssl/windows/LICENSE.txt" build/OPENSSL-LICENSE-WINDOWS.txt

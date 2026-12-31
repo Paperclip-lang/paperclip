@@ -109,12 +109,12 @@ The build bundles both x64 executables and the [registry package manifest](packa
 
 ## Build and test
 
-Use the [Paper v0.2.0 compiler](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.2.0) and put the released [Paperclip v0.1.0](https://github.com/Paperclip-lang/paperclip/releases/tag/v0.1.0) on your PATH to install the build dependencies. Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.
+Build with [Paper v0.8.0 or later](https://github.com/Paperclip-lang/paper-compiler/releases/tag/v0.8.0). The compatibility tests use the [Paper v0.2.0 Node driver](https://github.com/nedobylskiy/paper-compiler/releases/tag/v0.2.0). Put the released [Paperclip v0.1.0](https://github.com/Paperclip-lang/paperclip/releases/tag/v0.1.0) on your PATH to install the build dependencies. Run the registry's `npm ci` in a sibling `paperclip-registry` checkout and put `network-fetch` beside this repo for the integration test.
 
 ```sh
-export PAPER_CLI=/path/to/unpacked/paper/bin/paper.mjs
+export PAPER_CLI=/path/to/paper-v0.2.0/bin/paper.mjs
 paperclip install
-node "$PAPER_CLI" build src/main.paper -O2 -o build/paperclip
+paper build src/main.paper -O2 -o build/paperclip
 node --test tests/*.test.mjs
 ```
 

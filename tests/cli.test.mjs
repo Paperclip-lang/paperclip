@@ -94,7 +94,17 @@ test("publish sends only the manifest and allowed files to the registry with a t
   });
   await assert.rejects(launch(""), /PAPERCLIP_TOKEN/);
   await assert.rejects(launch(token, "--registry", "http://example.org"), /requires an HTTPS registry/);
+  const manifestPath = join(cwd, "paperclip.json");
+  const validManifest = await readFile(manifestPath, "utf8");
+  await writeFile(manifestPath, JSON.stringify({ ...JSON.parse(validManifest), name: 42 }));
+  await assert.rejects(launch(token), error => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /expected a JSON string/);
+    assert.doesNotMatch(error.stderr, /runtime error/);
+    return true;
+  });
   assert.equal(requests.length, 0);
+  await writeFile(manifestPath, validManifest);
   const result = await launch(token, ".", "--registry", origin);
   assert.match(result.stdout, /Published @example\/tool@1\.1\.0/);
   assert.ok(!result.stdout.includes(token));

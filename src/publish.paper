@@ -177,7 +177,7 @@ function validToken(token: string): bool {
     return true;
 }
 
-export function publishProject(argv: string[]): void {
+export function publishProject(argv: string[]): void throws Exception {
     let registry = process.env.PAPERCLIP_REGISTRY;
     if (registry.length == 0) registry = "https://registry.paperlang.org";
     let directory = "";
@@ -246,9 +246,12 @@ export function publishProject(argv: string[]): void {
             body = body + bytes.toString(chunk);
         }
         const result = JSON.parse(body);
-        if (result.ok) {
-            const message = JSON.asString(JSON.get(result.value, "error"));
-            if (message.length > 0 && message.length <= 400 && message.split(token).length == 1) die(message);
+        if (result.ok && JSON.kind(result.value) == JSON.Object) {
+            const detail = JSON.get(result.value, "error");
+            if (JSON.kind(detail) == JSON.String) {
+                const message = JSON.asString(detail);
+                if (message.length > 0 && message.length <= 400 && message.split(token).length == 1) die(message);
+            }
         }
         die("Publish failed with HTTP " + JSON.stringify(response.status));
     }

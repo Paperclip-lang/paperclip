@@ -77,7 +77,7 @@ function projectManifest(): string {
     return "";
 }
 
-function script(scripts: JsonValue, name: string): string {
+function script(scripts: JsonValue, name: string): string throws Exception {
     if (JSON.kind(scripts) == JSON.Null) return "";
     const value = JSON.get(scripts, name);
     if (JSON.kind(value) == JSON.Null) return "";
@@ -106,7 +106,7 @@ function compilerDriver(): string {
     return "";
 }
 
-function runEntry(manifest: JsonValue, driver: string, args: string[]): i32 {
+function runEntry(manifest: JsonValue, driver: string, args: string[]): i32 throws Exception {
     const main = JSON.get(manifest, "main");
     let entry = "main.paper";
     if (JSON.kind(main) != JSON.Null) {
@@ -126,7 +126,7 @@ function runEntry(manifest: JsonValue, driver: string, args: string[]): i32 {
     return runCommand("paper", command);
 }
 
-export function startProject(args: string[]): void {
+export function startProject(args: string[]): void throws Exception {
     const file = projectManifest();
     const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!manifest.ok || !isManifest(manifest.value)) die("Expected a Paperclip v1 manifest at " + file);

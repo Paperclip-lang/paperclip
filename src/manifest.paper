@@ -2,7 +2,7 @@ import { JSON, JsonValue } from "std:json";
 import { portableSegment } from "./vendor/ustar";
 
 // Scan object keys in the std:json serialization. JSON handles escaping and parsing.
-export function keys(value: JsonValue): string[] {
+export function keys(value: JsonValue): string[] throws Exception {
     const output: string[] = [];
     if (JSON.kind(value) != JSON.Object) return move output;
     const text = JSON.stringify(value);
@@ -31,7 +31,7 @@ export function keys(value: JsonValue): string[] {
     return move output;
 }
 
-export function setDependency(manifest: JsonValue, name: string, version: string): string {
+export function setDependency(manifest: JsonValue, name: string, version: string): string throws Exception {
     const deps = JSON.get(manifest, "dependencies");
     const depKeys = keys(deps);
     let next = "{";
@@ -69,7 +69,7 @@ export function validName(name: string): bool {
     return parts.length == 2 && validCommand(parts[0]) && validCommand(parts[1]);
 }
 
-export function isManifest(value: JsonValue): bool {
+export function isManifest(value: JsonValue): bool throws Exception {
     if (JSON.kind(value) != JSON.Object) return false;
     const format = JSON.get(value, "manifestVersion");
     return JSON.kind(format) == JSON.Number && JSON.numberText(format) == "1";
