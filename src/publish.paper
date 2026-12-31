@@ -212,8 +212,12 @@ export function publishProject(argv: string[]): void throws Exception {
     if (manifestText.length != plan.files[0].size) die("paperclip.json changed while being read");
     const parsed = JSON.parse(manifestText);
     if (!parsed.ok || !isManifest(parsed.value)) die("Expected a Paperclip v1 manifest");
-    const name = JSON.asString(JSON.get(parsed.value, "name"));
-    const version = JSON.asString(JSON.get(parsed.value, "version"));
+    const nameField = JSON.get(parsed.value, "name");
+    const versionField = JSON.get(parsed.value, "version");
+    if (JSON.kind(nameField) != JSON.String) die("paperclip.json: name must be a string");
+    if (JSON.kind(versionField) != JSON.String) die("paperclip.json: version must be a string");
+    const name = JSON.asString(nameField);
+    const version = JSON.asString(versionField);
     if (!validName(name) || version.length == 0) die("Expected a valid package name and version");
     const files = JSON.get(parsed.value, "files");
     if (JSON.kind(files) != JSON.Array) die("paperclip.json must contain a files allowlist");
