@@ -116,7 +116,9 @@ export function linkCommands(image: string, name: string, manifest: JsonValue): 
             if (platforms.length == 0) return "Missing bin targets for " + command;
             for (let j: usize = 0; j < platforms.length; j++) {
                 const platform = copy platforms[j];
-                if (platform != "linux" && platform != "win32") return "Unsupported bin platform: " + platform;
+                if (platform != "linux" && platform != "win32" && platform != "darwin") {
+                    return "Unsupported bin platform: " + platform;
+                }
                 const candidate = target(JSON.get(value, platform));
                 if (candidate.length == 0) return "Invalid bin target for " + command;
                 if (platform == process.platform) entry = copy candidate;

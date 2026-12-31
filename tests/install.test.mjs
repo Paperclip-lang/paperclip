@@ -111,7 +111,7 @@ test("globally installs and upgrades commands without modifying the project", as
   await mkdir(join(source, "bin"), { recursive: true });
   await writeFile(join(source, "bin", "tool"), "#!/bin/sh\nprintf '<%s>\\n' \"$1\"\nexit 7\n", { mode: 0o755 });
   await writeFile(join(source, "bin", "tool.cmd"), "@echo off\r\necho [%~1]\r\nexit /b 7\r\n");
-  const targets = { linux: "./bin/tool", win32: "./bin/tool.cmd" };
+  const targets = { linux: "./bin/tool", win32: "./bin/tool.cmd", darwin: "./bin/tool" };
   for (const [name, version, bin] of [
     ["@example/tool", "1.0.0", { "demo-tool": targets }],
     ["@example/tool", "2.0.0", { "new-tool": targets }],
