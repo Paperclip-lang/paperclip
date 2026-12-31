@@ -129,7 +129,11 @@ jobs:
           ARCHIVE: ${{ matrix.archive }}
           PLATFORM: ${{ matrix.platform }}
         run: |
-          "$PAPER_BUILD" build src/main.paper -O2 -o "build/$EXECUTABLE"
+          target=x86_64-unknown-linux-gnu
+          if [[ "$PLATFORM" == windows-x64 ]]; then
+            target=x86_64-w64-windows-gnu
+          fi
+          env -u PAPER_WINDOWS_RUNNER "$PAPER_BUILD" build src/main.paper --target "$target" -O2 -o "build/$EXECUTABLE"
           PAPERCLIP_TEST_FIXTURE=1 PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/*.test.mjs
           if [[ "$PLATFORM" == windows-x64 ]]; then
             cp "$RUNNER_TEMP/paper-windows-x64/build/openssl/windows/LICENSE.txt" build/OPENSSL-LICENSE-WINDOWS.txt
