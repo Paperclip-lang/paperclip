@@ -214,7 +214,12 @@ jobs:
           assets=(release/paperclip-linux-x64.tar.gz release/paperclip-windows-x64.zip release/paperclip-package.zip)
           for asset in "${assets[@]}"; do test -s "$asset"; done
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${assets[@]}" --clobber
+            existing="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+            for asset in "${assets[@]}"; do
+              if ! grep -Fxq "${asset##*/}" <<< "$existing"; then
+                gh release upload "$TAG" "$asset"
+              fi
+            done
           else
             gh release create "$TAG" "${assets[@]}" --verify-tag --generate-notes
           fi
