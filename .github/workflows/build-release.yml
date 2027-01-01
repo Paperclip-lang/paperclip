@@ -98,11 +98,11 @@ jobs:
       - name: Install Paper compiler for the CLI build
         env:
           PLATFORM: ${{ matrix.platform }}
-          PAPER_BUILD_SHA256: c595377283c62e63d4b44fb6364ab0455622850796a47410e7b8292b0790a767
+          PAPER_BUILD_SHA256: b69a03f4be48e3012f41350fa2d506c5eece733f6ab47990078b0f1282d6ca5f
         run: |
-          archive="$RUNNER_TEMP/paper-v0.8.0-linux-x64.tar.gz"
+          archive="$RUNNER_TEMP/paper-v0.13.0-linux-x64.tar.gz"
           curl --fail --location --retry 3 --output "$archive" \
-            https://github.com/Paperclip-lang/paper-compiler/releases/download/v0.8.0/paper-linux-x64.tar.gz
+            https://github.com/Paperclip-lang/paper-compiler/releases/download/v0.13.0/paper-linux-x64.tar.gz
           echo "$PAPER_BUILD_SHA256  $archive" | sha256sum --check
           mkdir "$RUNNER_TEMP/paper-build"
           tar -xzf "$archive" -C "$RUNNER_TEMP/paper-build"
