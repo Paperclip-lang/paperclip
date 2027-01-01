@@ -1,5 +1,5 @@
 import { bytes, ByteBuffer } from "std:bytes";
-import { fs } from "std:fs";
+import { fs, FsError } from "std:fs";
 import { io } from "std:io";
 import { path } from "std:path";
 import { Gauge } from "../progress";
@@ -68,7 +68,7 @@ export function safePath(name: string): bool {
 }
 
 // The destination must be a new directory owned by the installer.
-export function extract(archive: string, destination: string, progress: Gauge): string {
+export function extract(archive: string, destination: string, progress: Gauge): string throws FsError {
     const input = io.openRead(archive);
     const seen: string[] = [];
     let complete = false;

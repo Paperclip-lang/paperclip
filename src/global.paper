@@ -1,5 +1,5 @@
 import { child_process } from "std:child_process";
-import { fs } from "std:fs";
+import { fs, FsError } from "std:fs";
 import { JSON, JsonValue } from "std:json";
 import { path } from "std:path";
 import { process } from "std:process";
@@ -21,7 +21,7 @@ export function globalHome(): string {
     return "";
 }
 
-function snapshot(root: string, name: string): string {
+function snapshot(root: string, name: string): string throws FsError {
     const dir = path.join(root, name);
     if (!fs.existsSync(dir)) return "";
     const stats = fs.lstatSync(dir);
@@ -39,7 +39,7 @@ function snapshot(root: string, name: string): string {
     return copy content;
 }
 
-export function globalManifest(root: string): string {
+export function globalManifest(root: string): string throws FsError {
     if (process.platform == "win32") {
         const active = windowsGeneration(root);
         if (active == "invalid") return "invalid";
@@ -65,7 +65,7 @@ function validGeneration(name: string): bool {
     return true;
 }
 
-function windowsGeneration(root: string): string {
+function windowsGeneration(root: string): string throws FsError {
     const pointer = path.join(root, "global", ".active");
     if (!fs.existsSync(pointer)) return "";
     const stats = fs.lstatSync(pointer);
@@ -75,7 +75,7 @@ function windowsGeneration(root: string): string {
     return copy name;
 }
 
-export function cleanWindowsGeneration(name: string): void {
+export function cleanWindowsGeneration(name: string): void throws FsError {
     const root = globalHome();
     const active = windowsGeneration(root);
     if (process.platform != "win32" || !validGeneration(name) || !validGeneration(active) ||
@@ -155,7 +155,7 @@ export function linkCommands(image: string, name: string, manifest: JsonValue): 
     return "";
 }
 
-function publishWindowsGlobal(root: string, image: string): void {
+function publishWindowsGlobal(root: string, image: string): void throws FsError {
     const global = path.join(root, "global");
     const bin = path.join(global, "bin");
     const generations = path.join(root, ".global-generations");
@@ -215,7 +215,7 @@ function publishWindowsGlobal(root: string, image: string): void {
     }
 }
 
-export function publishWindowsImage(image: string): void {
+export function publishWindowsImage(image: string): void throws FsError {
     const root = fs.realpathSync(globalHome());
     const work = path.dirname(image);
     const name = path.basename(work);
@@ -228,7 +228,7 @@ export function publishWindowsImage(image: string): void {
     publishWindowsGlobal(root, image);
 }
 
-export function publishGlobal(root: string, image: string, expected: string): string {
+export function publishGlobal(root: string, image: string, expected: string): string throws FsError {
     const lock = path.join(root, ".global-lock");
     if (fs.existsSync(lock)) return "Global install is locked: " + lock;
     fs.writeFileSync(lock, "", { flag: "wx" });

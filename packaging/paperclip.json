@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "name": "paperclip",
-  "version": "0.2.0",
+  "version": "0.3.4",
   "license": "Apache-2.0",
   "description": "Native package manager for the Paper programming language.",
   "repository": "https://github.com/Paperclip-lang/paperclip",

@@ -1,4 +1,4 @@
-import { fs } from "std:fs";
+import { fs, FsError } from "std:fs";
 import { http } from "std:http";
 import { io } from "std:io";
 import { JSON, JsonValue } from "std:json";
@@ -39,15 +39,15 @@ class Install {
     work: string;
     packages: Package[];
     columns: usize;
-    constructor(registry: string, workPrefix: string) {
+    constructor(registry: string, work: move string) {
         this.registry = copy registry;
-        this.work = fs.mkdtempSync(workPrefix);
+        this.work = move work;
         this.packages = [];
         this.columns = progressColumns();
     }
 }
 
-function abortInstall(state: Install, message: string): void {
+function abortInstall(state: Install, message: string): void throws FsError {
     fs.rmSync(state.work, { recursive: true, force: true });
     die(message);
 }
@@ -224,7 +224,7 @@ function validatePeers(state: Install): void throws Exception {
     }
 }
 
-function publishInstall(state: Install): void {
+function publishInstall(state: Install): void throws FsError {
     const target = "paper_modules";
     const old = path.join(state.work, "previous");
     if (fs.existsSync(target)) {
@@ -350,7 +350,8 @@ function run(): void throws Exception {
         die("Expected a Paperclip v1 manifest");
     }
     const original = copy content;
-    const state = new Install(registry, workPrefix);
+    const work = fs.mkdtempSync(workPrefix);
+    const state = new Install(registry, move work);
     try {
         fs.mkdirSync(path.join(state.work, "modules"));
         for (let j: usize = 0; j < adds.length; j++) {

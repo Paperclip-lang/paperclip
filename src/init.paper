@@ -1,5 +1,5 @@
 import { die, prompt } from "@utils/cli";
-import { fs } from "std:fs";
+import { fs, FsError } from "std:fs";
 import { JSON } from "std:json";
 import { path } from "std:path";
 import { process } from "std:process";
@@ -69,7 +69,7 @@ function entryFile(value: string): string {
     return move entry;
 }
 
-export function initProject(yes: bool): void {
+export function initProject(yes: bool): void throws FsError {
     const file = "paperclip.json";
     const eofMessage = "Input ended. Use paperclip init -y to accept defaults.";
     if (fs.existsSync(file)) die("paperclip.json already exists.");

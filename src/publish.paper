@@ -1,6 +1,6 @@
 import { die } from "@utils/cli";
 import { bytes, ByteBuffer } from "std:bytes";
-import { fs } from "std:fs";
+import { fs, FsError } from "std:fs";
 import { http } from "std:http";
 import { io, Stream } from "std:io";
 import { JSON } from "std:json";
@@ -61,7 +61,7 @@ class ArchivePlan {
         this.files.push(move entry);
     }
 
-    visit(name: string): void {
+    visit(name: string): void throws FsError {
         if (name.length > 100 || !safePath(name)) die("Invalid portable package path: " + name);
         const components = name.split("/");
         let file = copy this.root;
