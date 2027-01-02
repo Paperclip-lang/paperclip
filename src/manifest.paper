@@ -9,17 +9,17 @@ export function keys(value: JsonValue): string[] throws Exception {
     let depth: i32 = 0;
     let i: usize = 0;
     while (i < text.length) {
-        const byte = text[i];
+        const byte = text.byteAt(i);
         if (byte == 34) {
             const start = i;
             i++;
-            while (text[i] != 34) {
-                if (text[i] == 92) i++;
+            while (text.byteAt(i) != 34) {
+                if (text.byteAt(i) == 92) i++;
                 i++;
             }
             i++;
-            if (depth == 1 && text[i] == 58) {
-                const key = JSON.parse(text[start:i]);
+            if (depth == 1 && text.byteAt(i) == 58) {
+                const key = JSON.parse(text.byteSlice(start, i));
                 output.push(JSON.asString(key.value));
             }
         } else {
@@ -55,7 +55,7 @@ export function validCommand(part: string): bool {
     if (part.length > 120) return false;
     if (!portableSegment(part)) return false;
     for (let i: usize = 0; i < part.length; i++) {
-        const c = part[i];
+        const c = part.byteAt(i);
         if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) continue;
         if (i == 0 || (c != 95 && c != 45)) return false;
     }
@@ -64,8 +64,8 @@ export function validCommand(part: string): bool {
 
 export function validName(name: string): bool {
     if (name.length == 0 || name.length > 120) return false;
-    if (name[0] != 64) return validCommand(name);
-    const parts = name[1:name.length].split("/");
+    if (name.byteAt(0) != 64) return validCommand(name);
+    const parts = name.byteSlice(1, name.length).split("/");
     return parts.length == 2 && validCommand(parts[0]) && validCommand(parts[1]);
 }
 

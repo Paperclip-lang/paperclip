@@ -25,11 +25,11 @@ class ArchiveFile {
 
 function before(left: string, right: string): bool {
     let i: usize = 0;
-    while (i < left.length && i < right.length) {
-        if (left[i] != right[i]) return left[i] < right[i];
+    while (i < left.byteLength && i < right.byteLength) {
+        if (left.byteAt(i) != right.byteAt(i)) return left.byteAt(i) < right.byteAt(i);
         i++;
     }
-    return left.length < right.length;
+    return left.byteLength < right.byteLength;
 }
 
 function entryEnd(size: usize): usize {
@@ -114,7 +114,7 @@ function octal(data: ByteBuffer, start: usize, width: usize, input: usize): void
 
 function header(entry: ArchiveFile): ByteBuffer {
     const data = bytes.alloc(512);
-    for (let i: usize = 0; i < entry.name.length; i++) data[i] = entry.name[i];
+    for (let i: usize = 0; i < entry.name.byteLength; i++) data[i] = entry.name.byteAt(i);
     octal(data, 100, 8, entry.mode);
     octal(data, 108, 8, 0);
     octal(data, 116, 8, 0);
@@ -123,7 +123,7 @@ function header(entry: ArchiveFile): ByteBuffer {
     for (let i: usize = 148; i < 156; i++) data[i] = 32;
     data[156] = 48;
     const magic = "ustar\0" + "00";
-    for (let i: usize = 0; i < magic.length; i++) data[257 + i] = magic[i];
+    for (let i: usize = 0; i < magic.byteLength; i++) data[257 + i] = magic.byteAt(i);
     let checksum: usize = 0;
     for (let i: usize = 0; i < 512; i++) checksum += data[i] as usize;
     octal(data, 148, 7, checksum);
@@ -150,8 +150,8 @@ function allowedOrigin(origin: string): bool {
     const parts = origin.split("://");
     if (parts.length != 2 || parts[1].length == 0) return false;
     const authority = copy parts[1];
-    for (let i: usize = 0; i < authority.length; i++) {
-        const c = authority[i];
+    for (let i: usize = 0; i < authority.byteLength; i++) {
+        const c = authority.byteAt(i);
         if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
               c == 45 || c == 46 || c == 58 || c == 91 || c == 93)) return false;
     }
@@ -161,16 +161,16 @@ function allowedOrigin(origin: string): bool {
     if (host.length > 2 || (host[0] != "localhost" && host[0] != "127.0.0.1")) return false;
     if (host.length == 1) return true;
     if (host[1].length == 0) return false;
-    for (let i: usize = 0; i < host[1].length; i++) {
-        if (host[1][i] < 48 || host[1][i] > 57) return false;
+    for (let i: usize = 0; i < host[1].byteLength; i++) {
+        if (host[1].byteAt(i) < 48 || host[1].byteAt(i) > 57) return false;
     }
     return true;
 }
 
 function validToken(token: string): bool {
     if (token.length != 47 || token[0:4] != "pcl_") return false;
-    for (let i: usize = 4; i < token.length; i++) {
-        const c = token[i];
+    for (let i: usize = 4; i < token.byteLength; i++) {
+        const c = token.byteAt(i);
         if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
               c == 45 || c == 95)) return false;
     }
@@ -188,14 +188,14 @@ export function publishProject(argv: string[]): void throws Exception {
             if (i == argv.length) die("Missing registry URL");
             registry = copy argv[i];
         } else {
-            if (directory.length != 0 || argv[i].length == 0 || argv[i][0] == 45) {
+            if (directory.length != 0 || argv[i].length == 0 || argv[i][0] == "-") {
                 die("Usage: paperclip publish [directory] [--registry URL]");
             }
             directory = copy argv[i];
         }
         i++;
     }
-    while (registry.length > 0 && registry[registry.length - 1] == 47) registry = registry[0:registry.length - 1];
+    while (registry.length > 0 && registry[registry.length - 1] == "/") registry = registry[0:registry.length - 1];
     if (!allowedOrigin(registry)) die("Publishing requires an HTTPS registry origin or a loopback HTTP registry");
     const token = process.env.PAPERCLIP_TOKEN;
     if (!validToken(token)) die("Set PAPERCLIP_TOKEN to a valid publishing token");

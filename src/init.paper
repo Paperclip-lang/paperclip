@@ -11,14 +11,14 @@ function defaultName(): string {
     const alphabet = "abcdefghijklmnopqrstuvwxyz";
     let name = "";
     let separator = false;
-    for (let i: usize = 0; i < directory.length && name.length < 120; i++) {
-        const c = directory[i];
+    for (let i: usize = 0; i < directory.byteLength && name.length < 120; i++) {
+        const c = directory.byteAt(i);
         if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57)) {
             if (separator && name.length < 119) name = name + "-";
             if (c >= 65 && c <= 90) {
                 const index = (c - 65) as usize;
                 name = name + alphabet[index:index + 1];
-            } else name = name + directory[i:i + 1];
+            } else name = name + directory.byteSlice(i, i + 1);
             separator = false;
         } else if (name.length != 0) separator = true;
     }
@@ -27,39 +27,39 @@ function defaultName(): string {
 }
 
 function validVersion(version: string): bool {
-    if (version.length > 80 || !portableSegment(version)) return false;
+    if (version.byteLength > 80 || !portableSegment(version)) return false;
     const sections = version.split("-");
     const core = sections[0].split(".");
     if (core.length != 3) return false;
     for (let i: usize = 0; i < core.length; i++) {
         const part = copy core[i];
-        if (part.length == 0 || (part.length > 1 && part[0] == 48)) return false;
-        for (let j: usize = 0; j < part.length; j++) {
-            if (part[j] < 48 || part[j] > 57) return false;
+        if (part.byteLength == 0 || (part.byteLength > 1 && part.byteAt(0) == 48)) return false;
+        for (let j: usize = 0; j < part.byteLength; j++) {
+            if (part.byteAt(j) < 48 || part.byteAt(j) > 57) return false;
         }
     }
     if (sections.length == 1) return true;
-    const offset = sections[0].length + 1;
-    const identifiers = version[offset:version.length].split(".");
+    const offset = sections[0].byteLength + 1;
+    const identifiers = version.byteSlice(offset, version.byteLength).split(".");
     for (let i: usize = 0; i < identifiers.length; i++) {
         const part = copy identifiers[i];
-        if (part.length == 0) return false;
+        if (part.byteLength == 0) return false;
         let numeric = true;
-        for (let j: usize = 0; j < part.length; j++) {
-            const c = part[j];
+        for (let j: usize = 0; j < part.byteLength; j++) {
+            const c = part.byteAt(j);
             if (c >= 48 && c <= 57) continue;
             if (c != 45 && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122)) return false;
             numeric = false;
         }
-        if (numeric && part.length > 1 && part[0] == 48) return false;
+        if (numeric && part.byteLength > 1 && part.byteAt(0) == 48) return false;
     }
     return true;
 }
 
 function entryFile(value: string): string {
     let entry = copy value;
-    if (entry.length >= 2 && entry[0:2] == "./") entry = entry[2:entry.length];
-    if (entry.length <= 6 || entry.length > 100 || path.extname(entry) != ".paper") {
+    if (entry.byteLength >= 2 && entry.byteSlice(0, 2) == "./") entry = entry.byteSlice(2, entry.byteLength);
+    if (entry.byteLength <= 6 || entry.byteLength > 100 || path.extname(entry) != ".paper") {
         die("Entry point must be a relative .paper file.");
     }
     const parts = entry.split("/");

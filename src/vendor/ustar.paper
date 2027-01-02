@@ -45,16 +45,16 @@ export function lower(segment: string): string {
 }
 
 export function portableSegment(segment: string): bool {
-    if (segment.length == 0 || segment[segment.length - 1] == 46) return false;
-    for (let i: usize = 0; i < segment.length; i++) {
-        const c = segment[i];
+    if (segment.byteLength == 0 || segment.byteAt(segment.byteLength - 1) == 46) return false;
+    for (let i: usize = 0; i < segment.byteLength; i++) {
+        const c = segment.byteAt(i);
         if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
               c == 95 || c == 45 || c == 46)) return false;
     }
     const parts = lower(segment).split(".");
     const base = parts[0];
     if (base == "con" || base == "prn" || base == "aux" || base == "nul") return false;
-    if (base.length == 4 && base[3] >= 48 && base[3] <= 57 &&
+    if (base.byteLength == 4 && base.byteAt(3) >= 48 && base.byteAt(3) <= 57 &&
         (base[0:3] == "com" || base[0:3] == "lpt")) return false;
     return true;
 }

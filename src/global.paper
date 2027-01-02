@@ -57,9 +57,9 @@ export function globalManifest(root: string): string throws FsError {
 }
 
 function validGeneration(name: string): bool {
-    if (name.length <= 4 || name.length > 32 || name[0:4] != "set-") return false;
-    for (let i: usize = 4; i < name.length; i++) {
-        const c = name[i];
+    if (name.byteLength <= 4 || name.byteLength > 32 || name.byteSlice(0, 4) != "set-") return false;
+    for (let i: usize = 4; i < name.byteLength; i++) {
+        const c = name.byteAt(i);
         if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57))) return false;
     }
     return true;
@@ -93,8 +93,8 @@ export function cleanWindowsGeneration(name: string): void throws FsError {
 function target(value: JsonValue): string throws Exception {
     if (JSON.kind(value) != JSON.String) return "";
     const entry = JSON.asString(value);
-    if (entry.length <= 2 || entry.length > 102 || entry[0:2] != "./") return "";
-    const relative = entry[2:entry.length];
+    if (entry.byteLength <= 2 || entry.byteLength > 102 || entry.byteSlice(0, 2) != "./") return "";
+    const relative = entry.byteSlice(2, entry.byteLength);
     if (!safePath(relative) || relative == "paperclip.json") return "";
     return copy relative;
 }
@@ -199,7 +199,7 @@ function publishWindowsGlobal(root: string, image: string): void throws FsError 
             if (fs.existsSync(file)) {
                 const text = fs.readFileSync(file, "utf8");
                 const prefix = "@echo off\r\n@setlocal DisableDelayedExpansion\r\n\"%~dp0..\\paper_modules\\";
-                if (text == shim || (prior.length == 0 && text.length > prefix.length && text[0:prefix.length] == prefix)) {
+                if (text == shim || (prior.length == 0 && text.byteLength > prefix.byteLength && text.byteSlice(0, prefix.byteLength) == prefix)) {
                     fs.unlinkSync(file);
                 }
             }
@@ -221,7 +221,7 @@ export function publishWindowsImage(image: string): void throws FsError {
     const name = path.basename(work);
     const prefix = ".paperclip-install-";
     if (process.platform != "win32" || path.dirname(work) != root || path.basename(image) != "image" ||
-        name.length <= prefix.length || name[0:prefix.length] != prefix ||
+        name.byteLength <= prefix.byteLength || name.byteSlice(0, prefix.byteLength) != prefix ||
         !fs.existsSync(path.join(root, ".global-lock"))) {
         die("Invalid staged Windows global installation.");
     }

@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  PAPER_BUILD_REF: feec414d4e2dc142e714be5ef2155ac71bcc5024
+  UTILS_CLI_REF: 53e6efde65518cc75632bc577d6c9b505a328e6b
+
 jobs:
   build:
     name: Build ${{ matrix.platform }}
@@ -40,6 +44,24 @@ jobs:
           ref: 2ca2c1c4afc846b8e7bba88f128eacf1d9d05d54
           path: network-fetch
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Paperclip-lang/paper-compiler
+          ref: ${{ env.PAPER_BUILD_REF }}
+          path: paper-compiler
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nedobylskiy/paper-lang
+          ref: 28c398fcda3589af687e8a3375e3f0446f9c7930
+          path: paper-lang
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Paperclip-lang/utils-cli
+          ref: ${{ env.UTILS_CLI_REF }}
+          path: paperclip/paper_modules/@utils/cli
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -61,7 +83,7 @@ jobs:
           LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wine wine64 zip unzip
+          sudo apt-get install -y --no-install-recommends clang-18 wine wine64 zip unzip
           archive="llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-22.04-x86_64.tar.xz"
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" \
             "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$archive"
@@ -95,32 +117,16 @@ jobs:
           fi
           echo "PAPER_CLI=$RUNNER_TEMP/paper-$PLATFORM/bin/paper.mjs" >> "$GITHUB_ENV"
 
-      - name: Install Paper compiler for the CLI build
+      - name: Bootstrap Paper for the CLI build
+        working-directory: paper-compiler
         env:
           PLATFORM: ${{ matrix.platform }}
-          PAPER_BUILD_SHA256: b69a03f4be48e3012f41350fa2d506c5eece733f6ab47990078b0f1282d6ca5f
         run: |
-          archive="$RUNNER_TEMP/paper-v0.13.0-linux-x64.tar.gz"
-          curl --fail --location --retry 3 --output "$archive" \
-            https://github.com/Paperclip-lang/paper-compiler/releases/download/v0.13.0/paper-linux-x64.tar.gz
-          echo "$PAPER_BUILD_SHA256  $archive" | sha256sum --check
-          mkdir "$RUNNER_TEMP/paper-build"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/paper-build"
-          echo "PAPER_BUILD=$RUNNER_TEMP/paper-build/paper-linux-x64/bin/paper" >> "$GITHUB_ENV"
+          PAPER_CLANG=/usr/bin/clang-18 node bootstrap.mjs --target x86_64-unknown-linux-gnu ../paper-lang
+          echo "PAPER_BUILD=$GITHUB_WORKSPACE/paper-compiler/bin/paper.mjs" >> "$GITHUB_ENV"
           if [[ "$PLATFORM" == windows-x64 ]]; then
             echo "PAPER_OPENSSL_ROOT=$RUNNER_TEMP/paper-windows-x64/build/openssl/windows" >> "$GITHUB_ENV"
           fi
-
-      - name: Install Paperclip dependencies
-        working-directory: paperclip
-        run: |
-          archive="$RUNNER_TEMP/paperclip-bootstrap.tar.gz"
-          curl --fail --location --retry 3 --output "$archive" \
-            https://github.com/Paperclip-lang/paperclip/releases/download/v0.1.0/paperclip-linux-x64.tar.gz
-          echo "3f1c128e7a934ea5b7d17ee7ceaedd3464279385a19c54587cbbfe4a575d7827  $archive" | sha256sum --check
-          mkdir "$RUNNER_TEMP/paperclip-bootstrap"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/paperclip-bootstrap" paperclip
-          "$RUNNER_TEMP/paperclip-bootstrap/paperclip" install
 
       - name: Build and verify Paperclip
         working-directory: paperclip
@@ -133,7 +139,7 @@ jobs:
           if [[ "$PLATFORM" == windows-x64 ]]; then
             target=x86_64-w64-windows-gnu
           fi
-          env -u PAPER_WINDOWS_RUNNER "$PAPER_BUILD" build src/main.paper --target "$target" -O2 -o "build/$EXECUTABLE"
+          env -u PAPER_WINDOWS_RUNNER node "$PAPER_BUILD" build src/main.paper --target "$target" -O2 -o "build/$EXECUTABLE"
           PAPERCLIP_TEST_FIXTURE=1 PAPERCLIP_EXE="build/$EXECUTABLE" node --test tests/*.test.mjs
           if [[ "$PLATFORM" == windows-x64 ]]; then
             cp "$RUNNER_TEMP/paper-windows-x64/build/openssl/windows/LICENSE.txt" build/OPENSSL-LICENSE-WINDOWS.txt
